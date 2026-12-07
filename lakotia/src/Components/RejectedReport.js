@@ -1,6 +1,7 @@
 // RejectedItemsPage.js
 import React, { useState, useEffect } from "react";
 import { API_BASE } from "../config";
+import { notifyDataChange, subscribeToDataSync } from "../utils/syncUtils";
 
 import axios from "axios";
 import { toast } from "react-toastify";
@@ -165,6 +166,53 @@ export default function RejectedItemsPage() {
     fetchRejectedStats();
   }, [currentPage, searchTerm, dateFrom, dateTo]);
 
+  useEffect(() => {
+    const unsubscribe = subscribeToDataSync((event) => {
+      if (!event || !event.type || event.type === "QUOTATION_UPDATED") {
+        fetchRejectedItems();
+        fetchRejectedStats();
+      }
+    }, 8000);
+    return () => {
+      if (typeof unsubscribe === "function") unsubscribe();
+    };
+  }, [currentPage, searchTerm, dateFrom, dateTo]);
+
+  const transformRejectedItems = async (fetchedItems) => {
+    const allBrandCodes = [];
+    fetchedItems.forEach(item => {
+      const brandCode = extractBrandCode(item.description || "") || item.brand_code || item.supplier_part_no || "";
+      if (brandCode) {
+        allBrandCodes.push(brandCode);
+      }
+    });
+
+    const buyPriceMap = await fetchBulkBuyPrices([...new Set(allBrandCodes)]);
+
+    return fetchedItems.map(item => {
+      const brandCode = extractBrandCode(item.description || "") || item.brand_code || item.supplier_part_no || "";
+      const customerDescription = extractCustomerDescription(item.description || "") || item.customer_description || "";
+      const cleanDesc = cleanDescription(item.description || "");
+      const buyPrice = brandCode ? (buyPriceMap[brandCode] || 0) : 0;
+
+      return {
+        ...item,
+        brand_code: brandCode || "",
+        customer_description: customerDescription || "",
+        description: cleanDesc,
+        buy_price: parseFloat(buyPrice) || 0,
+        count: parseInt(item.count) || 1,
+        packing_charges: parseFloat(item.packing_charges) || 0,
+        other_charges: parseFloat(item.other_charges) || 0,
+        price_per_unit: parseFloat(item.price_per_unit) || 0,
+        amount_after_discount: parseFloat(item.amount_after_discount) || 0,
+        rejection_reason: item.rejection_reason || "Not specified",
+        rejected_by: item.rejected_by || "Unknown",
+        rejected_date: item.rejected_date || item.updated_at || ""
+      };
+    });
+  };
+
   // Fetch rejected items with pagination - FIXED API ENDPOINT
   const fetchRejectedItems = async () => {
     setLoadingItems(true);
@@ -173,7 +221,7 @@ export default function RejectedItemsPage() {
       const params = new URLSearchParams();
       params.append('page', currentPage);
       params.append('per_page', itemsPerPage);
-      params.append('status', 'rejected'); // Changed from 'completed' to 'rejected'
+      params.append('status', 'rejected');
       
       if (searchTerm.trim()) {
         params.append('q', searchTerm.trim());
@@ -187,51 +235,17 @@ export default function RejectedItemsPage() {
         params.append('date_to', dateTo);
       }
       
-      console.log('Fetching rejected items with params:', params.toString());
-      
-      // Updated API endpoint - removed /api prefix as it might be handled by config
-      const response = await axios.get(`${API_BASE}/quotations/rejected-items?${params.toString()}`);
-      
-      console.log('Response:', response.data);
+      let response;
+      try {
+        response = await axios.get(`${API_BASE}/quotations/items/rejected?${params.toString()}`);
+      } catch (primaryErr) {
+        response = await axios.get(`${API_BASE}/quotations/rejected-items?${params.toString()}`);
+      }
       
       if (response.data.success) {
         const fetchedItems = response.data.data || [];
         const pagination = response.data.pagination || {};
-        
-        // Extract brand codes for buy price lookup
-        const allBrandCodes = [];
-        fetchedItems.forEach(item => {
-          const brandCode = extractBrandCode(item.description || "");
-          if (brandCode) {
-            allBrandCodes.push(brandCode);
-          }
-        });
-        
-        const buyPriceMap = await fetchBulkBuyPrices([...new Set(allBrandCodes)]);
-        
-        const transformedItems = fetchedItems.map(item => {
-          const brandCode = extractBrandCode(item.description || "");
-          const customerDescription = extractCustomerDescription(item.description || "");
-          const cleanDesc = cleanDescription(item.description || "");
-          
-          const buyPrice = brandCode ? (buyPriceMap[brandCode] || 0) : 0;
-          
-          return {
-            ...item,
-            brand_code: brandCode || "",
-            customer_description: customerDescription || "",
-            description: cleanDesc,
-            buy_price: parseFloat(buyPrice) || 0,
-            count: parseInt(item.count) || 1,
-            packing_charges: parseFloat(item.packing_charges) || 0,
-            other_charges: parseFloat(item.other_charges) || 0,
-            price_per_unit: parseFloat(item.price_per_unit) || 0,
-            amount_after_discount: parseFloat(item.amount_after_discount) || 0,
-            rejection_reason: item.rejection_reason || "Not specified",
-            rejected_by: item.rejected_by || "Unknown",
-            rejected_date: item.rejected_date || item.updated_at || ""
-          };
-        });
+        const transformedItems = await transformRejectedItems(fetchedItems);
         
         setRejectedItems(transformedItems);
         setTotalItems(pagination.total || transformedItems.length);
@@ -241,67 +255,9 @@ export default function RejectedItemsPage() {
       }
     } catch (err) {
       console.error("Error loading rejected items:", err);
-      // Try alternative endpoint if first one fails
-      try {
-        console.log('Trying alternative endpoint...');
-        const response = await axios.get(`${API_BASE}/quotations/items/rejected`, {
-          params: {
-            page: currentPage,
-            per_page: itemsPerPage,
-            status: 'rejected'
-          }
-        });
-        
-        if (response.data.success) {
-          const fetchedItems = response.data.data || [];
-          const pagination = response.data.pagination || {};
-          
-          const allBrandCodes = [];
-          fetchedItems.forEach(item => {
-            const brandCode = extractBrandCode(item.description || "");
-            if (brandCode) {
-              allBrandCodes.push(brandCode);
-            }
-          });
-          
-          const buyPriceMap = await fetchBulkBuyPrices([...new Set(allBrandCodes)]);
-          
-          const transformedItems = fetchedItems.map(item => {
-            const brandCode = extractBrandCode(item.description || "");
-            const customerDescription = extractCustomerDescription(item.description || "");
-            const cleanDesc = cleanDescription(item.description || "");
-            
-            const buyPrice = brandCode ? (buyPriceMap[brandCode] || 0) : 0;
-            
-            return {
-              ...item,
-              brand_code: brandCode || "",
-              customer_description: customerDescription || "",
-              description: cleanDesc,
-              buy_price: parseFloat(buyPrice) || 0,
-              count: parseInt(item.count) || 1,
-              packing_charges: parseFloat(item.packing_charges) || 0,
-              other_charges: parseFloat(item.other_charges) || 0,
-              price_per_unit: parseFloat(item.price_per_unit) || 0,
-              amount_after_discount: parseFloat(item.amount_after_discount) || 0,
-              rejection_reason: item.rejection_reason || "Not specified",
-              rejected_by: item.rejected_by || "Unknown",
-              rejected_date: item.rejected_date || item.updated_at || ""
-            };
-          });
-          
-          setRejectedItems(transformedItems);
-          setTotalItems(pagination.total || transformedItems.length);
-          setTotalPages(pagination.pages || Math.ceil((pagination.total || transformedItems.length) / itemsPerPage) || 1);
-        } else {
-          throw new Error(response.data.message || "Alternative API also failed");
-        }
-      } catch (altErr) {
-        console.error("Both endpoints failed:", altErr);
-        setRejectedItems([]);
-        setTotalItems(0);
-        setTotalPages(1);
-      }
+      setRejectedItems([]);
+      setTotalItems(0);
+      setTotalPages(1);
     } finally {
       setLoadingItems(false);
     }
@@ -380,10 +336,9 @@ export default function RejectedItemsPage() {
       // Try multiple endpoints for stats
       let response;
       try {
-        response = await axios.get(`${API_BASE}/quotations/rejected-items/stats`);
-      } catch (err) {
-        console.log('Stats endpoint 1 failed, trying alternative...');
         response = await axios.get(`${API_BASE}/quotations/items/rejected/stats`);
+      } catch (err) {
+        response = await axios.get(`${API_BASE}/quotations/rejected-items/stats`);
       }
       
       if (response.data.success) {
@@ -674,7 +629,9 @@ export default function RejectedItemsPage() {
       
       if (response.data.success) {
         toast.success(`Item status updated to "${newStatus}"`);
+        notifyDataChange("QUOTATION_UPDATED", { source: "rejected_restore", itemId, status: newStatus });
         await fetchRejectedItems();
+        await fetchRejectedStats();
         
         if (selectedRejectedItem && selectedRejectedItem.id === itemId) {
           setShowViewModal(false);

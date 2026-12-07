@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import * as XLSX from "xlsx";
 import { API_BASE } from "../config";
+import { notifyDataChange, subscribeToDataSync } from "../utils/syncUtils";
 
 export default function StockUploadPage() {
   // Updated column order with Brand included
@@ -185,6 +186,8 @@ export default function StockUploadPage() {
         setSoldItems(prev => prev.filter(item => item._id !== soldItem._id));
 
         setSuccess(`Deducted ${soldQty} from "${soldItem["Item Name"]}" (Batch: ${soldItem["Batch Code"] || "N/A"}). New quantity: ${newQty}. Item marked as deducted.`);
+        notifyDataChange("STOCK_UPDATED", { source: "stock_upload_deduct" });
+        notifyDataChange("STOCK_SOLD_UPDATED", { source: "stock_upload_deduct" });
       } else {
         alert(`Failed to mark item as deducted: ${result.message}`);
       }
@@ -793,75 +796,86 @@ export default function StockUploadPage() {
   };
 
   // ----------------------------------------------------
-  // Fetch stock (initial load)
+  // Fetch stock (initial & synced load)
   // ----------------------------------------------------
-  useEffect(() => {
-    const fetchStock = async () => {
-      try {
-        setLoadingStock(true);
-        setError("");
-        const res = await fetch(`${API_BASE}/stock/all`);
-        const data = await res.json();
-        
-        if (data && data.success && Array.isArray(data.data)) {
-          const finalRows = data.data.map((row, index) => {
-            const updatedRow = {
-              "ID": row.ID || row.stock_id || "",
-              "Item Name": row["Item Name"] || row.item_name || "",
-              "Brand": row["Brand"] || row.brand || "",
-              "Length": row.Length || row.length || 0,
-              "Width": row.Width || row.width || 0,
-              "Qty": row.Qty || row.quantity || 0,
-              "AutoCalculate Count": row["AutoCalculate Count"] || row.auto_calculate_count || 0,
-              "Buy Price": row["Buy Price"] || row.buy_price || 0,
-              "Batch Code": row["Batch Code"] || row.batch_code || "",
-              "Brand Code": row["Brand Code"] || row.brand_code || "",
-              "Brand Description": row["Brand Description"] || row.brand_description || "",
-              "HSN": row.HSN || row.hsn || "",
-              "MRP": row.MRP || row.mrp || 0,
-              "Unit": row.Unit || row.unit || "",
-              "GST": row.GST || row.gst || 0,
-              _id: index + "_" + Math.random().toString(36).slice(2, 7),
-            };
-            
-            if (!updatedRow["AutoCalculate Count"] || updatedRow["AutoCalculate Count"] === 0) {
-              updatedRow["AutoCalculate Count"] = calculateCount(
-                updatedRow["Length"],
-                updatedRow["Width"],
-                updatedRow["Qty"]
-              );
-            }
-            
-            if (!updatedRow["ID"]) {
-              updatedRow["ID"] = `ID${Date.now()}${index}`;
-            }
-            
-            return updatedRow;
-          });
+  const fetchStock = async () => {
+    try {
+      setLoadingStock(true);
+      setError("");
+      const res = await fetch(`${API_BASE}/stock/all`);
+      const data = await res.json();
+      
+      if (data && data.success && Array.isArray(data.data)) {
+        const finalRows = data.data.map((row, index) => {
+          const updatedRow = {
+            "ID": row.ID || row.stock_id || "",
+            "Item Name": row["Item Name"] || row.item_name || "",
+            "Brand": row["Brand"] || row.brand || "",
+            "Length": row.Length || row.length || 0,
+            "Width": row.Width || row.width || 0,
+            "Qty": row.Qty || row.quantity || 0,
+            "AutoCalculate Count": row["AutoCalculate Count"] || row.auto_calculate_count || 0,
+            "Buy Price": row["Buy Price"] || row.buy_price || 0,
+            "Batch Code": row["Batch Code"] || row.batch_code || "",
+            "Brand Code": row["Brand Code"] || row.brand_code || "",
+            "Brand Description": row["Brand Description"] || row.brand_description || "",
+            "HSN": row.HSN || row.hsn || "",
+            "MRP": row.MRP || row.mrp || 0,
+            "Unit": row.Unit || row.unit || "",
+            "GST": row.GST || row.gst || 0,
+            _id: index + "_" + Math.random().toString(36).slice(2, 7),
+          };
           
-          setRows(finalRows);
-          setFilteredRows(finalRows);
-          
-          const map = createStockLookupMap(finalRows);
-          setExistingStockMap(map);
-          
-        } else {
-          setRows([]);
-          setFilteredRows([]);
-          if (data && !data.success) {
-            setError(data.message || "Failed to load stock data");
+          if (!updatedRow["AutoCalculate Count"] || updatedRow["AutoCalculate Count"] === 0) {
+            updatedRow["AutoCalculate Count"] = calculateCount(
+              updatedRow["Length"],
+              updatedRow["Width"],
+              updatedRow["Qty"]
+            );
           }
+          
+          if (!updatedRow["ID"]) {
+            updatedRow["ID"] = `ID${Date.now()}${index}`;
+          }
+          
+          return updatedRow;
+        });
+        
+        setRows(finalRows);
+        setFilteredRows(finalRows);
+        
+        const map = createStockLookupMap(finalRows);
+        setExistingStockMap(map);
+        
+      } else {
+        setRows([]);
+        setFilteredRows([]);
+        if (data && !data.success) {
+          setError(data.message || "Failed to load stock data");
         }
-      } catch (e) {
-        console.error("Error loading stock:", e);
-        setError("Error loading stock data. Check if server is running.");
-      } finally {
-        setLoadingStock(false);
       }
-    };
+    } catch (e) {
+      console.error("Error loading stock:", e);
+      setError("Error loading stock data. Check if server is running.");
+    } finally {
+      setLoadingStock(false);
+    }
+  };
 
+  useEffect(() => {
     fetchStock();
     fetchGrnItems();
+    const unsubscribe = subscribeToDataSync((event) => {
+      if (!event || !event.type || event.type === "STOCK_UPDATED" || event.type === "STOCK_SOLD_UPDATED") {
+        fetchStock();
+        if (typeof fetchSoldItems === "function") {
+          fetchSoldItems();
+        }
+      }
+    }, 8000);
+    return () => {
+      if (typeof unsubscribe === "function") unsubscribe();
+    };
   }, []);
 
   // ----------------------------------------------------
@@ -1239,6 +1253,7 @@ export default function StockUploadPage() {
           setRows(refreshedRows);
           setFilteredRows(refreshedRows);
         }
+        notifyDataChange("STOCK_UPDATED", { source: "stock_upload" });
       } else {
         setError(errors.join(" "));
       }
@@ -1312,6 +1327,7 @@ export default function StockUploadPage() {
           setRows(refreshedRows);
           setFilteredRows(refreshedRows);
         }
+        notifyDataChange("STOCK_UPDATED", { source: "stock_upload" });
       } else {
         setError(data?.message || "Failed to delete item.");
       }

@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
 import { API_BASE } from "../config";
+import { notifyDataChange, subscribeToDataSync } from "../utils/syncUtils";
 
 import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -48,8 +49,20 @@ const StockSoldPage = () => {
     production_status: "",
     quality_check: "",
     thickness: "",
-    due_date: ""
+    due_date: "",
+    stock_db_id: "",
+    stock_id: "",
+    batch_code: "",
+    brand_code: "",
+    brand: "",
+    length: "",
+    width: ""
   });
+  const [availableStock, setAvailableStock] = useState([]);
+  const [loadingStock, setLoadingStock] = useState(false);
+  const [showItemDropdown, setShowItemDropdown] = useState(false);
+  const [selectedStockItem, setSelectedStockItem] = useState(null);
+  const [deductingId, setDeductingId] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(false);
@@ -66,6 +79,33 @@ const StockSoldPage = () => {
   const [saveAllLoading, setSaveAllLoading] = useState(false);
   const [unsavedItems, setUnsavedItems] = useState([]); // Track unsaved items
   const [taskIdMap, setTaskIdMap] = useState({}); // Map task_id to item
+
+  const fetchAvailableStock = async () => {
+    try {
+      setLoadingStock(true);
+      const res = await axios.get(`${API_BASE}/stock/all`);
+      const stockList = Array.isArray(res.data)
+        ? res.data
+        : res.data?.data || res.data?.stocks || [];
+      setAvailableStock(stockList);
+    } catch (error) {
+      console.error("Error fetching available stock:", error);
+    } finally {
+      setLoadingStock(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAvailableStock();
+    const unsubscribe = subscribeToDataSync((event) => {
+      if (!event || !event.type || event.type === "STOCK_UPDATED" || event.type === "STOCK_SOLD_UPDATED") {
+        fetchAvailableStock();
+      }
+    }, 8000);
+    return () => {
+      if (typeof unsubscribe === "function") unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     if (showSoldTab) {
@@ -166,7 +206,7 @@ const StockSoldPage = () => {
       // For each completed item, check if it exists in stock sold
       completedItems.forEach(item => {
         const itemId = item._id || item.id;
-        const isSaved = soldRecords.some(record => record.task_id === itemId);
+        const isSaved = soldRecords.some(record => record.task_id && record.task_id === itemId);
         
         // Update autoSaving state
         setAutoSaving(prev => ({
@@ -212,6 +252,10 @@ const StockSoldPage = () => {
         quality_check: item.quality_check || "",
         thickness: item.thickness || "",
         due_date: item.due_date || "",
+        batch_code: item.batch_no || item.batch_code || "",
+        brand_code: item.brand_code || "",
+        length: parseFloat(item.length) || 0,
+        width: parseFloat(item.cut_width) || 0,
         is_saved: true, // Always mark as saved
         saved_on: new Date().toISOString()
       };
@@ -232,7 +276,8 @@ const StockSoldPage = () => {
         
         return { 
           success: true, 
-          data: response.data.data
+          data: response.data.data,
+          updated_stock: response.data.updated_stock
         };
       } else {
         return { success: false, message: response.data.message };
@@ -256,11 +301,18 @@ const StockSoldPage = () => {
     const result = await autoSaveToStockSold(item);
     
     if (result.success) {
-      toast.success("Item saved to stock sold records!");
+      const remainingQty = result.updated_stock?.new_quantity ?? result.updated_stock?.quantity;
+      const remainingMsg = remainingQty !== undefined
+        ? ` Stock updated (${remainingQty} left).`
+        : "";
+      toast.success(`Item saved to stock sold records!${remainingMsg}`);
       setAutoSaving(prev => ({
         ...prev,
         [itemId]: 'saved'
       }));
+      fetchAvailableStock();
+      notifyDataChange("STOCK_UPDATED", { source: "stock_sold" });
+      notifyDataChange("STOCK_SOLD_UPDATED", { source: "stock_sold" });
     } else {
       toast.error(`Failed to save: ${result.message}`);
       setAutoSaving(prev => ({
@@ -293,7 +345,10 @@ const StockSoldPage = () => {
       const failedSaves = results.filter(result => !result.success).length;
       
       if (successfulSaves > 0) {
-        toast.success(`Successfully saved ${successfulSaves} item(s) to stock sold records!`);
+        toast.success(`Successfully saved ${successfulSaves} item(s) to stock sold records and synced stock!`);
+        fetchAvailableStock();
+        notifyDataChange("STOCK_UPDATED", { source: "stock_sold" });
+        notifyDataChange("STOCK_SOLD_UPDATED", { source: "stock_sold" });
       }
       
       if (failedSaves > 0) {
@@ -333,9 +388,17 @@ const StockSoldPage = () => {
       });
       
       if (response.data.success) {
-        toast.success("Stock sold record saved successfully!");
+        const updatedStock = response.data.updated_stock;
+        const remainingQty = updatedStock?.new_quantity ?? updatedStock?.quantity;
+        const stockNote = remainingQty !== undefined
+          ? ` (Stock reduced to ${remainingQty} ${saveFormData.unit || ""})`
+          : "";
+        toast.success(`Stock sold record saved successfully!${stockNote}`);
         setSaveModal(false);
         resetSaveForm();
+        fetchAvailableStock();
+        notifyDataChange("STOCK_UPDATED", { source: "stock_sold" });
+        notifyDataChange("STOCK_SOLD_UPDATED", { source: "stock_sold" });
         
         // Refresh the sold records list
         if (showSoldTab) {
@@ -371,12 +434,24 @@ const StockSoldPage = () => {
       production_status: "",
       quality_check: "",
       thickness: "",
-      due_date: ""
+      due_date: "",
+      stock_db_id: "",
+      stock_id: "",
+      batch_code: "",
+      brand_code: "",
+      brand: "",
+      length: "",
+      width: ""
     });
+    setSelectedStockItem(null);
+    setShowItemDropdown(false);
   };
 
   // Updated openSaveModal to pre-fill data from selected item
   const openSaveModal = (item = null) => {
+    fetchAvailableStock();
+    setSelectedStockItem(null);
+    setShowItemDropdown(false);
     if (item) {
       // Pre-fill form with item data
       setSaveFormData({
@@ -397,17 +472,87 @@ const StockSoldPage = () => {
         production_status: item.production_status || "",
         quality_check: item.quality_check || "",
         thickness: item.thickness || "",
-        due_date: item.due_date || ""
+        due_date: item.due_date || "",
+        stock_db_id: item.stock_db_id || "",
+        stock_id: item.stock_id || "",
+        batch_code: item.batch_no || item.batch_code || "",
+        brand_code: item.brand_code || "",
+        brand: item.brand || "",
+        length: item.length || "",
+        width: item.cut_width || item.width || ""
       });
+    } else {
+      resetSaveForm();
     }
     setSaveModal(true);
   };
 
   const handleSaveFormChange = (field, value) => {
+    if (field === "item_name") {
+      setSelectedStockItem(null);
+      setShowItemDropdown(true);
+    }
     setSaveFormData(prev => ({
       ...prev,
       [field]: value
     }));
+  };
+
+  const getMatchingStockItems = () => {
+    const query = (saveFormData.item_name || "").trim().toLowerCase();
+    if (!query) return availableStock.slice(0, 30);
+    return availableStock
+      .filter((s) => {
+        const name = (s.item_name || "").toLowerCase();
+        const brand = (s.brand_code || s.brand || "").toLowerCase();
+        const batch = (s.batch_code || s.stock_id || "").toLowerCase();
+        return name.includes(query) || brand.includes(query) || batch.includes(query);
+      })
+      .slice(0, 30);
+  };
+
+  const handleSelectStockItem = (stockItem) => {
+    setSelectedStockItem(stockItem);
+    setShowItemDropdown(false);
+    setSaveFormData(prev => ({
+      ...prev,
+      item_name: stockItem.item_name || prev.item_name,
+      company_name: stockItem.company_name || stockItem.company || prev.company_name,
+      unit: stockItem.unit || prev.unit || "pcs",
+      mrp: stockItem.mrp !== undefined && stockItem.mrp !== null ? stockItem.mrp : prev.mrp,
+      hsn_sac: stockItem.hsn_sac || prev.hsn_sac,
+      material_type: stockItem.material_type || prev.material_type,
+      thickness: stockItem.thickness || prev.thickness,
+      stock_db_id: stockItem.id || "",
+      stock_id: stockItem.stock_id || "",
+      batch_code: stockItem.batch_code || "",
+      brand_code: stockItem.brand_code || "",
+      brand: stockItem.brand || "",
+      length: stockItem.length || "",
+      width: stockItem.width || ""
+    }));
+  };
+
+  const handleDeductSingleRecord = async (record) => {
+    if (!record?.id) return;
+    try {
+      setDeductingId(record.id);
+      const res = await axios.put(`${API_STOCK_SOLD}/deduct/${record.id}`);
+      if (res.data?.success) {
+        toast.success(res.data.message || "Stock deducted and synced!");
+        await fetchSoldRecords();
+        fetchAvailableStock();
+        notifyDataChange("STOCK_UPDATED", { source: "stock_sold" });
+        notifyDataChange("STOCK_SOLD_UPDATED", { source: "stock_sold" });
+      } else {
+        toast.error(res.data?.message || "Could not deduct stock for this item");
+      }
+    } catch (error) {
+      console.error("Error deducting stock:", error);
+      toast.error(error.response?.data?.message || "Failed to sync stock deduction");
+    } finally {
+      setDeductingId(null);
+    }
   };
 
   // Get current page items
@@ -497,7 +642,12 @@ const StockSoldPage = () => {
         case 'date': return item.sold_date || item.date || "-";
         case 'remarks': return item.sold_remarks || item.remarks || "-";
         case 'due_date': return item.due_date || "-";
-        case 'is_saved': return item.is_saved ? '✅ Saved' : '❌ Not Saved';
+        case 'is_saved': {
+          if (!item.is_saved) return '❌ Not Saved';
+          return item.stock_deducted === 'Yes'
+            ? '✅ Saved & Stock Synced'
+            : '✅ Saved (Pending Sync)';
+        }
         default: return item[column] || "-";
       }
     } else {
@@ -789,6 +939,16 @@ const StockSoldPage = () => {
                               </button>
                             )}
                             
+                            {showSoldTab && item.id && item.stock_deducted !== 'Yes' && (
+                              <button
+                                style={styles.syncStockBtn}
+                                onClick={() => handleDeductSingleRecord(item)}
+                                disabled={deductingId === item.id}
+                              >
+                                {deductingId === item.id ? "Syncing..." : "🔄 Sync Stock"}
+                              </button>
+                            )}
+                            
                             <button
                               style={styles.viewBtn}
                               onClick={() => setViewItem(item)}
@@ -963,17 +1123,73 @@ const StockSoldPage = () => {
             <div style={styles.saveForm}>
               <div style={styles.formGrid}>
                 {/* Required Fields */}
-                <div style={styles.formGroup}>
+                <div style={{ ...styles.formGroup, position: "relative" }}>
                   <label style={styles.formLabel}>
                     Item Name <span style={{color: 'red'}}>*</span>
+                    {loadingStock && (
+                      <span style={{ marginLeft: "6px", color: "#6c757d", fontWeight: "400", textTransform: "none" }}>
+                        (loading stock...)
+                      </span>
+                    )}
                   </label>
                   <input
                     type="text"
                     style={styles.formInput}
                     value={saveFormData.item_name}
+                    onFocus={() => setShowItemDropdown(true)}
+                    onBlur={() => setTimeout(() => setShowItemDropdown(false), 180)}
                     onChange={(e) => handleSaveFormChange("item_name", e.target.value)}
-                    placeholder="Enter item name"
+                    placeholder="Type or select saved item name..."
+                    autoComplete="off"
                   />
+                  {selectedStockItem && (
+                    <div style={styles.selectedStockInfo}>
+                      <span>
+                        <strong>Available:</strong> {selectedStockItem.quantity ?? 0} {selectedStockItem.unit || "pcs"}
+                      </span>
+                      {selectedStockItem.batch_code && (
+                        <span> | <strong>Batch:</strong> {selectedStockItem.batch_code}</span>
+                      )}
+                      {selectedStockItem.brand_code && (
+                        <span> | <strong>Code:</strong> {selectedStockItem.brand_code}</span>
+                      )}
+                      <span> | <strong>NBP:</strong> ₹{selectedStockItem.mrp ?? 0}</span>
+                    </div>
+                  )}
+                  {showItemDropdown && getMatchingStockItems().length > 0 && (
+                    <div style={styles.itemDropdown}>
+                      {getMatchingStockItems().map((stockItem, idx) => (
+                        <div
+                          key={stockItem.id || stockItem.stock_id || idx}
+                          style={styles.itemDropdownOption}
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            handleSelectStockItem(stockItem);
+                          }}
+                        >
+                          <div style={styles.dropdownItemTitle}>
+                            <span>{stockItem.item_name}</span>
+                            <span style={styles.dropdownQtyBadge}>
+                              Qty: {stockItem.quantity ?? 0} {stockItem.unit || "pcs"}
+                            </span>
+                          </div>
+                          <div style={styles.dropdownItemMeta}>
+                            {stockItem.brand_code ? `Code: ${stockItem.brand_code}` : ""}
+                            {stockItem.batch_code ? `${stockItem.brand_code ? " • " : ""}Batch: ${stockItem.batch_code}` : ""}
+                            {stockItem.mrp ? ` • NBP: ₹${stockItem.mrp}` : ""}
+                            {(stockItem.width || stockItem.length) ? ` • ${stockItem.width || 0}mm × ${stockItem.length || 0}M` : ""}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {showItemDropdown && !loadingStock && getMatchingStockItems().length === 0 && (
+                    <div style={styles.itemDropdown}>
+                      <div style={styles.dropdownEmptyState}>
+                        No matching saved items found in stock
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div style={styles.formGroup}>
@@ -1000,6 +1216,11 @@ const StockSoldPage = () => {
                     onChange={(e) => handleSaveFormChange("quantity", e.target.value)}
                     placeholder="Enter quantity"
                   />
+                  {selectedStockItem && Number(saveFormData.quantity) > Number(selectedStockItem.quantity ?? 0) && (
+                    <small style={{ color: "#d9534f", fontSize: "11px" }}>
+                      Warning: Entered qty exceeds available stock ({selectedStockItem.quantity ?? 0} {selectedStockItem.unit || "pcs"}).
+                    </small>
+                  )}
                 </div>
 
                 <div style={styles.formGroup}>
@@ -1674,6 +1895,73 @@ const styles = {
     alignItems: "center",
     justifyContent: "center",
     transition: "all 0.2s ease",
+  },
+  syncStockBtn: {
+    padding: "6px 10px",
+    background: "#17a2b8",
+    color: "#fff",
+    border: "none",
+    borderRadius: "4px",
+    cursor: "pointer",
+    fontSize: "12px",
+    fontWeight: "500",
+    marginRight: "8px",
+  },
+  selectedStockInfo: {
+    fontSize: "11px",
+    color: "#0c5460",
+    background: "#d1ecf1",
+    border: "1px solid #bee5eb",
+    borderRadius: "4px",
+    padding: "4px 8px",
+    marginTop: "2px",
+  },
+  itemDropdown: {
+    position: "absolute",
+    top: "64px",
+    left: 0,
+    right: 0,
+    maxHeight: "240px",
+    overflowY: "auto",
+    background: "#ffffff",
+    border: "1px solid #ced4da",
+    borderRadius: "6px",
+    boxShadow: "0 6px 16px rgba(0,0,0,0.15)",
+    zIndex: 2500,
+  },
+  itemDropdownOption: {
+    padding: "8px 10px",
+    borderBottom: "1px solid #f1f3f5",
+    cursor: "pointer",
+    background: "#ffffff",
+  },
+  dropdownItemTitle: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    fontSize: "13px",
+    fontWeight: "600",
+    color: "#212529",
+    gap: "8px",
+  },
+  dropdownQtyBadge: {
+    fontSize: "11px",
+    background: "#e7f5ff",
+    color: "#1864ab",
+    padding: "2px 6px",
+    borderRadius: "10px",
+    whiteSpace: "nowrap",
+  },
+  dropdownItemMeta: {
+    fontSize: "11px",
+    color: "#6c757d",
+    marginTop: "2px",
+  },
+  dropdownEmptyState: {
+    padding: "10px 12px",
+    fontSize: "12px",
+    color: "#6c757d",
+    textAlign: "center",
   },
 };
 

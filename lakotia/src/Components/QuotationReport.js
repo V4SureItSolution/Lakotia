@@ -4,6 +4,7 @@ import dayjs from "dayjs";
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 import { API_BASE } from "../config";
+import { notifyDataChange, subscribeToDataSync } from "../utils/syncUtils";
 
 
 // Bootstrap CSS and Icons
@@ -224,6 +225,18 @@ export default function QuotationModal() {
   useEffect(() => {
     fetchQuotations();
     fetchStatistics();
+  }, [currentPage, searchTerm]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToDataSync((event) => {
+      if (!event || !event.type || event.type === "QUOTATION_UPDATED") {
+        fetchQuotations();
+        fetchStatistics();
+      }
+    }, 8000);
+    return () => {
+      if (typeof unsubscribe === "function") unsubscribe();
+    };
   }, [currentPage, searchTerm]);
 
   // Fetch statistics
@@ -794,6 +807,7 @@ export default function QuotationModal() {
 
       if (response.data.success) {
         alert(`✅ Quotation updated to re-quote!\nNew Quote Number: ${newQuoteNumber}`);
+        notifyDataChange("QUOTATION_UPDATED", { source: "quotation_report_requote", id: quotation.id });
         await fetchQuotations();
         await fetchStatistics();
       } else {
@@ -1146,6 +1160,7 @@ export default function QuotationModal() {
 
         if (response.data.success) {
           alert(`✅ Quotation updated successfully!\n\nQuote: ${quoteNo}\nCompany: ${billTo}\nGrand Total: ₹${totals.grandTotalWithGST}`);
+          notifyDataChange("QUOTATION_UPDATED", { source: "quotation_report_update", id: currentQuotationId });
 
           await fetchQuotations();
           await fetchStatistics();
@@ -1166,6 +1181,7 @@ export default function QuotationModal() {
 
         if (response.data.success) {
           alert(`✅ Quotation saved successfully!\n\nQuote: ${quoteNo}\nCompany: ${billTo}\nGrand Total: ₹${totals.grandTotalWithGST}`);
+          notifyDataChange("QUOTATION_UPDATED", { source: "quotation_report_create", quoteNo });
 
           await fetchQuotations();
           await fetchStatistics();
@@ -1239,6 +1255,7 @@ export default function QuotationModal() {
 
         if (response.data.success) {
           alert("✅ Quotation marked as completed!");
+          notifyDataChange("QUOTATION_UPDATED", { source: "quotation_completed", id: quotationId });
           await fetchQuotations();
           await fetchStatistics();
         } else {
@@ -1261,6 +1278,7 @@ export default function QuotationModal() {
 
       if (response.data.success) {
         setSavedQuotations(prev => prev.map(q => q.id === quotationId ? { ...q, status: newStatus } : q));
+        notifyDataChange("QUOTATION_UPDATED", { source: "quotation_status", id: quotationId, status: newStatus });
         await fetchQuotations();
         await fetchStatistics();
       } else {
@@ -1279,6 +1297,7 @@ export default function QuotationModal() {
         const response = await axios.delete(`${API_BASE}/quotations/${quoteId}`);
 
         if (response.data.success) {
+          notifyDataChange("QUOTATION_UPDATED", { source: "quotation_delete", id: quoteId });
           await fetchQuotations();
           await fetchStatistics();
         }

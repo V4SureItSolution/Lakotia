@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { API_BASE } from "../config";
+import { notifyDataChange, subscribeToDataSync } from "../utils/syncUtils";
 
 import dayjs from "dayjs";
 import { 
@@ -138,6 +139,18 @@ export default function QuotationModal() {
     fetchQuotations();
     fetchQuotationCounts();
     fetchEmployees();
+  }, [currentPage, searchTerm]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToDataSync((event) => {
+      if (!event || !event.type || event.type === "QUOTATION_UPDATED") {
+        fetchQuotations();
+        fetchQuotationCounts();
+      }
+    }, 8000);
+    return () => {
+      if (typeof unsubscribe === "function") unsubscribe();
+    };
   }, [currentPage, searchTerm]);
 
   // Fetch employees for task assignment
@@ -310,6 +323,9 @@ export default function QuotationModal() {
           contact_mobile: quotation.contact_mobile || quotation.contactMob,
           contact_email: quotation.contact_email || quotation.contactEmail,
           quotation_status: quotation.status || 'completed',
+          sales_order_number: quotation.sales_order_number || "",
+          sales_order_status: quotation.sales_order_status || "not_created",
+          sales_order_date: quotation.sales_order_date || null,
           quotation_grand_total: quotation.grand_total || quotation.totals?.grandTotal || 0
         });
       });
@@ -540,6 +556,9 @@ export default function QuotationModal() {
         setShowRejectionModal(false);
         setCurrentRejectionItem(null);
         setRejectionReason("");
+        await fetchQuotations();
+        await fetchQuotationCounts();
+        notifyDataChange("QUOTATION_UPDATED", { source: "sales_order_reject_reason", itemId: id });
         
         console.log("✅ Item rejected with reason:", rejectionReason);
       } else {
@@ -594,7 +613,9 @@ export default function QuotationModal() {
         if (refreshedResponse.data.success) {
           setSelectedQuotation(refreshedResponse.data.data);
           await fetchQuotations();
+          await fetchQuotationCounts();
         }
+        notifyDataChange("QUOTATION_UPDATED", { source: "sales_order_item_status", quoteId: quotationForStatusUpdate.id });
         
         setShowItemStatusModal(false);
         setQuotationForStatusUpdate(null);
@@ -774,6 +795,8 @@ export default function QuotationModal() {
           );
           
           console.log(`✅ Item sales order status updated to 'ordered'`);
+          await fetchQuotations();
+          notifyDataChange("QUOTATION_UPDATED", { source: "sales_order_task", itemId: taskFormData.item_id });
         } catch (statusErr) {
           console.error("❌ Error updating item sales order status:", statusErr);
         }
@@ -1137,6 +1160,9 @@ export default function QuotationModal() {
             <Badge bg="secondary" className="me-2">{((currentPage - 1) * itemsPerPage) + index + 1}</Badge>
             <div>
               <div className="fw-bold small">{item.quotation_number}</div>
+              {item.sales_order_number && (
+                <div><Badge bg="success" className="mt-1">{item.sales_order_number}</Badge></div>
+              )}
               <small className="text-muted">{item.quotation_date}</small>
             </div>
           </div>
@@ -1951,6 +1977,11 @@ export default function QuotationModal() {
                             <td>{((currentPage - 1) * itemsPerPage) + index + 1}</td>
                             <td>
                               <span className="text-primary small fw-bold">{item.quotation_number}</span>
+                              {item.sales_order_number && (
+                                <div>
+                                  <Badge bg="success" className="mt-1">{item.sales_order_number}</Badge>
+                                </div>
+                              )}
                             </td>
                             <td>
                               <small>{item.quotation_date}</small>

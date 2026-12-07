@@ -4,7 +4,8 @@ from app.models.quotation import Quotation
 from app import db
 from sqlalchemy import desc
 import uuid
-from sqlalchemy import func, extract
+from sqlalchemy import func, extract, or_
+from sqlalchemy.orm.attributes import flag_modified
 from app.models.quotation import QuotationItem
 
 
@@ -42,6 +43,7 @@ def get_quotations():
     try:
         status = request.args.get('status')
         sales_order_status = request.args.get('sales_order_status')
+        search_q = (request.args.get('q') or '').strip()
         page = int(request.args.get('page', 1))
         per_page = int(request.args.get('per_page', 20))
         
@@ -56,6 +58,20 @@ def get_quotations():
         
         if sales_order_status:
             query = query.filter_by(sales_order_status=sales_order_status)
+
+        if search_q:
+            search_pattern = f"%{search_q}%"
+            query = query.filter(or_(
+                Quotation.quote_number.ilike(search_pattern),
+                Quotation.company_name.ilike(search_pattern),
+                Quotation.contact_person.ilike(search_pattern),
+                Quotation.sales_order_number.ilike(search_pattern),
+                Quotation.items.any(or_(
+                    QuotationItem.item_name.ilike(search_pattern),
+                    QuotationItem.supplier_part_no.ilike(search_pattern),
+                    QuotationItem.batch_no.ilike(search_pattern)
+                ))
+            ))
         
         quotations = query.order_by(Quotation.created_at.desc())\
                          .paginate(page=page, per_page=per_page, error_out=False)
@@ -101,12 +117,17 @@ def create_quotation():
             if original_quote:
                 quote_number = generate_requote_number(original_quote.quote_number)
         
+        issuer_details = dict(data.get('issuer_details') or {})
+        for extra_key in ['payment_terms', 'delivery_terms', 'remarks', 'company_pincode', 'cc_email']:
+            if extra_key in data and data[extra_key] is not None:
+                issuer_details[extra_key] = data[extra_key]
+
         # Create quotation
         quotation = Quotation(
             quote_number=quote_number,
             date=data.get('date', datetime.now().date().isoformat()),
             time=data.get('time', datetime.now().time().strftime('%H:%M:%S')),
-            issuer_details=data.get('issuer_details', {}),
+            issuer_details=issuer_details,
             company_id=data.get('company_id'),
             company_name=data.get('company_name'),
             company_address=data.get('company_address'),
@@ -218,6 +239,16 @@ def update_quotation(quote_id):
         for field in update_fields:
             if field in data:
                 setattr(quotation, field, data[field])
+
+        # Persist quotation metadata inside issuer_details JSON
+        issuer_details = dict(quotation.issuer_details or {})
+        if isinstance(data.get('issuer_details'), dict):
+            issuer_details.update(data['issuer_details'])
+        for extra_key in ['payment_terms', 'delivery_terms', 'remarks', 'company_pincode', 'cc_email']:
+            if extra_key in data and data[extra_key] is not None:
+                issuer_details[extra_key] = data[extra_key]
+        quotation.issuer_details = issuer_details
+        flag_modified(quotation, 'issuer_details')
         
         # Handle sales order date
         if 'sales_order_date' in data and data['sales_order_date']:
@@ -309,6 +340,22 @@ def update_quotation(quote_id):
                     )
                     db.session.add(new_item)
         
+        if quotation.status and quotation.status.lower() == 'completed':
+            if not quotation.sales_order_number:
+                quotation.sales_order_number = generate_sales_order_number()
+            if not quotation.sales_order_status or quotation.sales_order_status == 'not_created':
+                quotation.sales_order_status = 'confirmed'
+            if not quotation.sales_order_date:
+                quotation.sales_order_date = datetime.now()
+            for q_item in quotation.items:
+                if (q_item.item_status or '').lower() != 'rejected' and (q_item.sales_order_item_status or '').lower() != 'rejected':
+                    q_item.item_status = 'approved'
+                    if not q_item.sales_order_item_status or q_item.sales_order_item_status == 'not_created':
+                        q_item.sales_order_item_status = 'ordered'
+                    q_item.sales_order_created = True
+                    if not q_item.sales_order_date:
+                        q_item.sales_order_date = datetime.now()
+
         db.session.commit()
         
         return jsonify({
@@ -367,12 +414,35 @@ def update_quotation_status(quote_id):
             return jsonify({'success': False, 'message': 'Completed quotations are non-editable.'}), 400
         
         quotation.status = new_status
+        status_lower = (new_status or '').lower()
         
-        # Auto-approve quotation items when quotation status is approved or completed
-        if new_status and new_status.lower() in ['approved', 'completed']:
+        # Auto-approve quotation items & initialize sales order when approved/completed
+        if status_lower in ['approved', 'completed']:
+            if status_lower == 'completed':
+                if not quotation.sales_order_number:
+                    quotation.sales_order_number = generate_sales_order_number()
+                if not quotation.sales_order_status or quotation.sales_order_status == 'not_created':
+                    quotation.sales_order_status = 'confirmed'
+                if not quotation.sales_order_date:
+                    quotation.sales_order_date = datetime.now()
             for item in quotation.items:
-                if item.item_status != 'rejected':
+                if (item.item_status or '').lower() != 'rejected' and (item.sales_order_item_status or '').lower() != 'rejected':
                     item.item_status = 'approved'
+                    if status_lower == 'completed':
+                        if not item.sales_order_item_status or item.sales_order_item_status == 'not_created':
+                            item.sales_order_item_status = 'ordered'
+                        item.sales_order_created = True
+                        if not item.sales_order_date:
+                            item.sales_order_date = datetime.now()
+        elif status_lower == 'rejected':
+            rejection_reason = data.get('rejection_reason', '')
+            for item in quotation.items:
+                item.item_status = 'rejected'
+                item.sales_order_item_status = 'rejected'
+                if rejection_reason and not item.rejection_reason:
+                    item.rejection_reason = rejection_reason
+                item.updated_at = datetime.now()
+                item.updated_by = data.get('updated_by', quotation.updated_by)
         
         # Handle special cases
         if new_status == 'requote':
@@ -485,10 +555,19 @@ def update_item_status(item_id, quote_id=None):
         # Handle sales order item status
         if 'sales_order_item_status' in data:
             item.sales_order_item_status = data['sales_order_item_status']
+        elif new_status == 'rejected':
+            item.sales_order_item_status = 'rejected'
+        elif new_status in ['pending', 'approved'] and (item.sales_order_item_status or '').lower() == 'rejected':
+            # Restoring a rejected item back into pending/approved flow
+            item.sales_order_item_status = 'ordered' if (quotation and (quotation.status or '').lower() == 'completed') else 'not_created'
+            if quotation and (quotation.status or '').lower() == 'rejected':
+                quotation.status = 'completed' if new_status == 'approved' else 'pending'
         
         # Handle rejection reason
         if 'rejection_reason' in data:
             item.rejection_reason = data['rejection_reason']
+        elif new_status in ['pending', 'approved']:
+            item.rejection_reason = ''
         
         if quotation:
             quotation.updated_at = datetime.now()
@@ -653,8 +732,8 @@ def update_items_status(quote_id):
         quotation = Quotation.query.get_or_404(quote_id)
         data = request.get_json()
         
-        # Check if quotation is completed
-        if quotation.status.lower() != 'completed':
+        # Check if quotation is completed (or approved)
+        if not quotation.status or quotation.status.lower() not in ['completed', 'approved']:
             return jsonify({
                 'success': False, 
                 'message': 'Can only update item statuses for completed quotations'
@@ -664,23 +743,55 @@ def update_items_status(quote_id):
         if not item_updates:
             return jsonify({'success': False, 'message': 'No item updates provided'}), 400
         
+        valid_item_statuses = ['pending', 'approved', 'rejected', 'ordered', 'dispatched', 'delivered', 'accepted']
+        valid_so_statuses = ['not_created', 'ordered', 'in_production', 'ready', 'dispatched', 'delivered', 'rejected']
+        so_to_item_status = {
+            'not_created': 'approved',
+            'ordered': 'ordered',
+            'in_production': 'ordered',
+            'ready': 'dispatched',
+            'dispatched': 'dispatched',
+            'delivered': 'delivered',
+            'rejected': 'rejected'
+        }
+        
         updated_count = 0
+        any_so_active = False
         for update in item_updates:
             item_id = update.get('id')
-            new_status = update.get('item_status')
+            new_item_status = update.get('item_status')
+            new_so_status = update.get('sales_order_item_status')
             
-            if not item_id or not new_status:
+            if not item_id or (not new_item_status and not new_so_status):
                 continue
             
-            # Accept both old and new status values
-            valid_statuses = ['pending', 'approved', 'rejected', 'ordered', 'dispatched', 'delivered', 'accepted']
-            if new_status not in valid_statuses:
+            if new_item_status and new_item_status not in valid_item_statuses:
+                continue
+            if new_so_status and new_so_status not in valid_so_statuses:
                 continue
             
             # Find and update the specific item
             item = QuotationItem.query.filter_by(id=item_id, quotation_id=quote_id).first()
             if item:
-                item.item_status = new_status
+                if new_so_status is not None:
+                    item.sales_order_item_status = new_so_status
+                    if new_so_status != 'not_created' and new_so_status != 'rejected':
+                        item.sales_order_created = True
+                        if not item.sales_order_date:
+                            item.sales_order_date = datetime.now()
+                        any_so_active = True
+                    elif new_so_status == 'not_created':
+                        item.sales_order_created = False
+                
+                if new_item_status:
+                    item.item_status = new_item_status
+                elif new_so_status in so_to_item_status:
+                    item.item_status = so_to_item_status[new_so_status]
+                
+                if item.item_status == 'rejected' or item.sales_order_item_status == 'rejected':
+                    item.item_status = 'rejected'
+                    item.sales_order_item_status = 'rejected'
+                
                 item.updated_by = data.get('updated_by', 'system')
                 item.updated_at = datetime.now()
                 
@@ -688,11 +799,15 @@ def update_items_status(quote_id):
                 if 'rejection_reason' in update:
                     item.rejection_reason = update['rejection_reason']
                 
-                # Handle sales order item status
-                if 'sales_order_item_status' in update:
-                    item.sales_order_item_status = update['sales_order_item_status']
-                
                 updated_count += 1
+        
+        if any_so_active:
+            if not quotation.sales_order_number:
+                quotation.sales_order_number = generate_sales_order_number()
+            if not quotation.sales_order_status or quotation.sales_order_status == 'not_created':
+                quotation.sales_order_status = 'confirmed'
+            if not quotation.sales_order_date:
+                quotation.sales_order_date = datetime.now()
         
         quotation.updated_at = datetime.now()
         quotation.updated_by = data.get('updated_by', 'system')
@@ -917,14 +1032,19 @@ def bulk_update_item_status(quote_id):
             return jsonify({'success': False, 'message': 'Invalid item status'}), 400
         
         # Update all specified items
-        updated_count = QuotationItem.query.filter(
+        items = QuotationItem.query.filter(
             QuotationItem.id.in_(item_ids),
             QuotationItem.quotation_id == quote_id
-        ).update({
-            'item_status': new_status, 
-            'updated_by': data.get('updated_by'),
-            'updated_at': datetime.now()
-        })
+        ).all()
+        updated_count = 0
+        for item in items:
+            item.item_status = new_status
+            item.updated_by = data.get('updated_by')
+            if new_status == 'rejected':
+                item.sales_order_item_status = 'rejected'
+            elif new_status in ['pending', 'approved'] and (item.sales_order_item_status or '').lower() == 'rejected':
+                item.sales_order_item_status = 'ordered' if (quotation.status or '').lower() == 'completed' else 'not_created'
+            updated_count += 1
         
         quotation.updated_at = datetime.now()
         db.session.commit()
@@ -1145,17 +1265,45 @@ def get_requotes(quote_id):
         return jsonify({'success': False, 'message': str(e)}), 500
 
 # Get rejected items from completed quotations
+def _rejected_items_condition():
+    return or_(
+        func.lower(QuotationItem.item_status) == 'rejected',
+        func.lower(QuotationItem.sales_order_item_status) == 'rejected',
+        func.lower(Quotation.status) == 'rejected'
+    )
+
+
 @quotation_bp.route("/api/quotations/items/rejected", methods=["GET"])
+@quotation_bp.route("/api/quotations/rejected-items", methods=["GET"])
 def get_rejected_items():
     try:
         page = int(request.args.get('page', 1))
         per_page = int(request.args.get('per_page', 20))
+        search_q = (request.args.get('q') or '').strip()
+        date_from = (request.args.get('date_from') or '').strip()
+        date_to = (request.args.get('date_to') or '').strip()
         
-        # Filter: status == 'completed' AND item_status == 'rejected'
         query = QuotationItem.query\
             .join(Quotation, QuotationItem.quotation_id == Quotation.id)\
-            .filter(Quotation.status == 'completed')\
-            .filter(QuotationItem.item_status == 'rejected')
+            .filter(_rejected_items_condition())
+
+        if search_q:
+            search_pattern = f"%{search_q}%"
+            query = query.filter(or_(
+                QuotationItem.item_name.ilike(search_pattern),
+                QuotationItem.description.ilike(search_pattern),
+                QuotationItem.supplier_part_no.ilike(search_pattern),
+                QuotationItem.batch_no.ilike(search_pattern),
+                QuotationItem.rejection_reason.ilike(search_pattern),
+                Quotation.quote_number.ilike(search_pattern),
+                Quotation.company_name.ilike(search_pattern),
+                Quotation.contact_person.ilike(search_pattern)
+            ))
+
+        if date_from:
+            query = query.filter(Quotation.date >= date_from)
+        if date_to:
+            query = query.filter(Quotation.date <= date_to)
         
         # Get total count
         total = query.count()
@@ -1164,25 +1312,18 @@ def get_rejected_items():
         offset = (page - 1) * per_page
         
         # Get paginated results
-        items = query.order_by(Quotation.created_at.desc())\
+        items = query.order_by(Quotation.updated_at.desc(), Quotation.created_at.desc())\
             .offset(offset).limit(per_page).all()
         
         result = []
         for item in items:
             quotation = item.quotation
-            result.append({
-                "id": item.id,
-                "item_name": item.item_name,
-                "description": item.description,
-                "quantity": item.quantity,
-                "unit": item.unit,
-                "price_per_unit": item.price_per_unit,
-                "item_total": item.item_total,
-                "item_status": item.item_status,
-                "sales_order_item_status": item.sales_order_item_status,
-                "rejection_reason": item.rejection_reason,
+            item_dict = item.to_dict()
+            item_dict.update({
                 "quotation_id": quotation.id,
+                "quotation_number": quotation.quote_number,
                 "quote_number": quotation.quote_number,
+                "quotation_status": quotation.status,
                 "sales_order_number": quotation.sales_order_number,
                 "sales_order_status": quotation.sales_order_status,
                 "date": quotation.date,
@@ -1192,10 +1333,14 @@ def get_rejected_items():
                 "contact_person": quotation.contact_person,
                 "contact_mobile": quotation.contact_mobile,
                 "contact_email": quotation.contact_email,
-                "subtotal": quotation.subtotal,
-                "total_tax": quotation.total_tax,
-                "grand_total": quotation.grand_total
+                "subtotal": float(quotation.subtotal or 0),
+                "total_tax": float(quotation.total_tax or 0),
+                "grand_total": float(quotation.grand_total or 0),
+                "rejected_by": item.updated_by or quotation.updated_by or "Unknown",
+                "rejected_date": quotation.updated_at.isoformat() if quotation.updated_at else quotation.date,
+                "updated_at": quotation.updated_at.isoformat() if quotation.updated_at else None
             })
+            result.append(item_dict)
         
         # Calculate total pages
         total_pages = (total + per_page - 1) // per_page if per_page > 0 else 1
@@ -1216,13 +1361,14 @@ def get_rejected_items():
 
 # Get rejected items statistics
 @quotation_bp.route('/api/quotations/items/rejected/stats', methods=['GET'])
+@quotation_bp.route('/api/quotations/rejected-items/stats', methods=['GET'])
 def get_rejected_stats():
     try:
-        # Get total count of rejected items from completed quotations
+        cond = _rejected_items_condition()
+        # Get total count of rejected items
         total_rejected = QuotationItem.query\
             .join(Quotation, QuotationItem.quotation_id == Quotation.id)\
-            .filter(Quotation.status == 'completed')\
-            .filter(QuotationItem.item_status == 'rejected')\
+            .filter(cond)\
             .count()
         
         # Get current year
@@ -1233,8 +1379,7 @@ def get_rejected_stats():
             extract('month', Quotation.created_at).label('month'),
             func.count().label('count')
         ).join(QuotationItem, QuotationItem.quotation_id == Quotation.id)\
-         .filter(Quotation.status == 'completed')\
-         .filter(QuotationItem.item_status == 'rejected')\
+         .filter(cond)\
          .filter(extract('year', Quotation.created_at) == current_year)\
          .group_by(extract('month', Quotation.created_at))\
          .order_by('month')\
@@ -1253,8 +1398,7 @@ def get_rejected_stats():
             Quotation.company_name,
             func.count().label('count')
         ).join(QuotationItem, QuotationItem.quotation_id == Quotation.id)\
-         .filter(Quotation.status == 'completed')\
-         .filter(QuotationItem.item_status == 'rejected')\
+         .filter(cond)\
          .group_by(Quotation.company_name)\
          .order_by(func.count().desc())\
          .limit(5)\

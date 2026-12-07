@@ -26,7 +26,7 @@ import 'bootstrap-icons/font/bootstrap-icons.css';
 export default function QuotationModal() {
   // Issuer static details
   const issuer = {
-    name: "Lakhotia",
+    name: "Lakhotia Enterprise",
     address: "64/3A Sidco Industrial Estate, Ambatur, Chennai",
     phone: "7845663338",
     email: "vivek@lakhotia.net",
@@ -401,17 +401,19 @@ export default function QuotationModal() {
       <body>
         <div class="container mt-3">
           <div class="invoice-header">
-            <div class="row">
+            <div class="row align-items-center">
               <div class="col-2">
-                <img src="E:/Lakotia/lakotia/src/Components/Name1.jpg" alt="Company Logo" class="company-logo">
+                <img src="E:/Lakotia/lakotia/src/Components/Name1.jpg" alt="Company Logo" class="company-logo" style="max-width: 90px; max-height: 90px;">
               </div>
-              <div class="col-5">
-                <h1 class="mb-1">${issuer.name}</h1>
-                <p class="mb-1">${issuer.address}</p>
-                <p class="mb-1">Phone: ${issuer.phone} | Email: ${issuer.email}</p>
-                <p class="mb-1">GSTIN: ${issuer.gstin} | State: ${issuer.stateCode}</p>
+              <div class="col-6">
+                <h2 class="mb-1" style="margin-bottom: 3px;">${issuer.name}</h2>
+                <div style="font-size: 12px; line-height: 1.3;">
+                  <p class="mb-0">${issuer.address}</p>
+                  <p class="mb-0">Phone: ${issuer.phone} | Email: ${issuer.email}</p>
+                  <p class="mb-0">GSTIN: ${issuer.gstin} | State: ${issuer.stateCode}</p>
+                </div>
               </div>
-              <div class="col-5 text-end">
+              <div class="col-4 text-end">
                 <h2 class="text-primary mb-2">QUOTATION</h2>
                 <p class="mb-1"><strong>Quote No:</strong> ${quotation.quote_number || quotation.quoteNo}</p>
                 <p class="mb-1"><strong>Date:</strong> ${quotation.date || quotation.date}</p>
@@ -1107,13 +1109,15 @@ export default function QuotationModal() {
                       }}
                     />
                   </Col>
-                  <Col md={5}>
-                    <h1 className="mb-1">{issuer.name}</h1>
-                    <p className="mb-1">{issuer.address}</p>
-                    <p className="mb-1">Phone: {issuer.phone} | Email: {issuer.email}</p>
-                    <p className="mb-1">GSTIN: {issuer.gstin} | State: {issuer.stateCode}</p>
+                  <Col md={6}>
+                    <h2 className="mb-1">{issuer.name}</h2>
+                    <div style={{ fontSize: '0.84rem', lineHeight: '1.3' }}>
+                      <p className="mb-0">{issuer.address}</p>
+                      <p className="mb-0">Phone: {issuer.phone} | Email: {issuer.email}</p>
+                      <p className="mb-0">GSTIN: {issuer.gstin} | State: {issuer.stateCode}</p>
+                    </div>
                   </Col>
-                  <Col md={5} className="text-end">
+                  <Col md={4} className="text-end">
                     <h2 className="text-info mb-3">QUOTATION</h2>
                     <p className="mb-1"><strong>Quote No:</strong> {selectedQuotation.quote_number || selectedQuotation.quoteNo}</p>
                     <p className="mb-1"><strong>Date:</strong> {selectedQuotation.date || selectedQuotation.date}</p>

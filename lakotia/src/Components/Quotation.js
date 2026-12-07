@@ -4,6 +4,7 @@ import dayjs from "dayjs";
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 import { API_BASE } from "../config";
+import { notifyDataChange, subscribeToDataSync } from "../utils/syncUtils";
 
 
 // Bootstrap CSS and Icons
@@ -60,6 +61,7 @@ export default function QuotationModal() {
       item_status: "pending",
       customer_description: "",
       brand_code: "",
+      use_length: true,
       profit_percentage: 20
     };
   }
@@ -71,7 +73,7 @@ export default function QuotationModal() {
 
   // Issuer static details
   const issuer = {
-    name: "Lakhotia",
+    name: "Lakhotia Enterprise",
     address: "#64/3A Sidco Industrial Estate (N.P), 9th Street, Ambattur, Chennai 600 098, INDIA",
     phone: "+91 44 26251033",
     website: "www.lakhotia.in",
@@ -91,6 +93,96 @@ export default function QuotationModal() {
   // Logo paths
   const companyLogo = "/Asset/Name1.jpg";
   const qrCodeImage = "/Asset/lakhotia qr code.png";
+
+  // Helpers to resolve structured fields from quotation or legacy notes
+  const extractFromNotes = (notesStr, key) => {
+    if (!notesStr || typeof notesStr !== "string") return "";
+    const match = notesStr.match(new RegExp(`^${key}:\\s*(.+)$`, "im"));
+    return match ? match[1].trim() : "";
+  };
+
+  const getQuotationPaymentTerms = (q) =>
+    q?.payment_terms ||
+    q?.paymentTerms ||
+    q?.issuer_details?.payment_terms ||
+    extractFromNotes(q?.notes, "Payment Terms") ||
+    "";
+
+  const getQuotationDeliveryTerms = (q) =>
+    q?.delivery_terms ||
+    q?.deliveryTerms ||
+    q?.issuer_details?.delivery_terms ||
+    extractFromNotes(q?.notes, "Delivery Terms") ||
+    "";
+
+  const getQuotationRemarks = (q) =>
+    q?.remarks ||
+    q?.notes_remarks ||
+    q?.issuer_details?.remarks ||
+    extractFromNotes(q?.notes, "Remarks") ||
+    "";
+
+  const getCleanNotes = (notesStr) => {
+    if (!notesStr || typeof notesStr !== "string") return "";
+    return notesStr
+      .split(/\r?\n/)
+      .filter(line => !/^(Payment Terms|Delivery Terms|Remarks):/i.test(line.trim()))
+      .join(" ")
+      .trim();
+  };
+
+  // Extract item code, customer description, and length usage flag from item or stock fallback
+  const parseItemDescriptionTags = (item) => {
+    let brand_code = item?.brand_code || "";
+    let customer_description = item?.customer_description || "";
+    let use_length = item?.use_length !== undefined ? item.use_length !== false : true;
+    let description = item?.description || "";
+
+    if (description && typeof description === "string") {
+      try {
+        const brandCodeMatch = description.match(/\[BRAND_CODE:(.*?)\]/);
+        const customerDescMatch = description.match(/\[CUSTOMER_DESC:(.*?)\]/);
+        const useLengthMatch = description.match(/\[USE_LENGTH:(.*?)\]/i);
+
+        if (!brand_code && brandCodeMatch) brand_code = brandCodeMatch[1];
+        if (!customer_description && customerDescMatch) customer_description = customerDescMatch[1];
+        if (item?.use_length === undefined && useLengthMatch) {
+          use_length = useLengthMatch[1].trim().toLowerCase() !== "false";
+        }
+
+        description = description
+          .replace(/\[BRAND_CODE:.*?\]/g, '')
+          .replace(/\[CUSTOMER_DESC:.*?\]/g, '')
+          .replace(/\[USE_LENGTH:.*?\]/gi, '')
+          .trim();
+      } catch (e) {
+        console.error("Error parsing description:", e);
+      }
+    }
+
+    if (!brand_code && item?.item_name && Array.isArray(stockItems)) {
+      const matchedStock = stockItems.find(
+        s => s["Item Name"]?.trim().toLowerCase() === item.item_name.trim().toLowerCase() && s["Brand Code"]
+      );
+      if (matchedStock) brand_code = matchedStock["Brand Code"];
+    }
+
+    return {
+      brand_code,
+      customer_description,
+      use_length,
+      description,
+    };
+  };
+
+  const shouldUseLength = (item) => {
+    if (!item) return true;
+    if (item.use_length !== undefined) return item.use_length !== false;
+    if (typeof item.description === "string" && /\[USE_LENGTH:\s*false\]/i.test(item.description)) {
+      return false;
+    }
+    return true;
+  };
 
   // State variables
   const [companies, setCompanies] = useState([]);
@@ -120,6 +212,8 @@ export default function QuotationModal() {
   const [allStockBatches, setAllStockBatches] = useState([]);
   const [loadingStock, setLoadingStock] = useState(false);
   const [stockError, setStockError] = useState(null);
+  const [customerLastSoldItems, setCustomerLastSoldItems] = useState([]);
+  const [loadingLastSold, setLoadingLastSold] = useState(false);
 
   const [showItemPopup, setShowItemPopup] = useState(false);
   const [itemSearchTerm, setItemSearchTerm] = useState("");
@@ -311,35 +405,15 @@ export default function QuotationModal() {
   const transformQuotationData = async (quotations) => {
     return quotations.map(quotation => {
       const transformedItems = (quotation.items || []).map(item => {
-        let brand_code = "";
-        let customer_description = "";
-        let original_description = item.description || "";
-
-        if (original_description) {
-          try {
-            if (original_description.includes('[BRAND_CODE:') && original_description.includes('[CUSTOMER_DESC:')) {
-              const brandCodeMatch = original_description.match(/\[BRAND_CODE:(.*?)\]/);
-              const customerDescMatch = original_description.match(/\[CUSTOMER_DESC:(.*?)\]/);
-
-              if (brandCodeMatch) brand_code = brandCodeMatch[1];
-              if (customerDescMatch) customer_description = customerDescMatch[1];
-
-              original_description = original_description
-                .replace(/\[BRAND_CODE:.*?\]/, '')
-                .replace(/\[CUSTOMER_DESC:.*?\]/, '')
-                .trim();
-            }
-          } catch (e) {
-            console.error("Error parsing description:", e);
-          }
-        }
+        const { brand_code, customer_description, use_length, description } = parseItemDescriptionTags(item);
 
         return {
           ...item,
           item_status: item.item_status || "pending",
           brand_code: brand_code || "",
           customer_description: customer_description || "",
-          description: original_description,
+          use_length,
+          description: description,
           count: 1,
           packing_charges: 0,
           freight_charges: 0,
@@ -631,15 +705,53 @@ export default function QuotationModal() {
     }
   };
 
+  const fetchCustomerLastSoldItems = async (customerQuery) => {
+    const queryName = (customerQuery || billTo || contactPerson || "").trim();
+    if (!queryName) {
+      setCustomerLastSoldItems([]);
+      return;
+    }
+    try {
+      setLoadingLastSold(true);
+      const res = await axios.get(`${API_BASE}/stock_sold/customer-history`, {
+        params: { customer_name: queryName, limit: 15 }
+      });
+      if (res.data?.success && Array.isArray(res.data.data)) {
+        setCustomerLastSoldItems(res.data.data);
+      } else {
+        setCustomerLastSoldItems([]);
+      }
+    } catch (err) {
+      console.error("Error fetching customer last sold items:", err);
+    } finally {
+      setLoadingLastSold(false);
+    }
+  };
+
   useEffect(() => {
     fetchStockItems();
+    const unsubscribe = subscribeToDataSync((event) => {
+      if (!event || !event.type || event.type === "STOCK_UPDATED" || event.type === "STOCK_SOLD_UPDATED" || event.type === "QUOTATION_UPDATED") {
+        fetchStockItems();
+        if (billTo || contactPerson) {
+          fetchCustomerLastSoldItems(billTo || contactPerson);
+        }
+      }
+    }, 8000);
+    return () => {
+      if (typeof unsubscribe === "function") unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
     if (showItemsModal || showEditModal || showItemPopup) {
       fetchStockItems();
+      const customerQuery = (billTo || contactPerson || "").trim();
+      if (customerQuery) {
+        fetchCustomerLastSoldItems(customerQuery);
+      }
     }
-  }, [showItemsModal, showEditModal, showItemPopup]);
+  }, [showItemsModal, showEditModal, showItemPopup, billTo, contactPerson]);
 
   const handleBillToSearch = (searchTerm) => {
     setBillTo(searchTerm);
@@ -744,6 +856,7 @@ export default function QuotationModal() {
 
     setShowCompanyDropdown(false);
     setFilteredCompanies([]);
+    fetchCustomerLastSoldItems(companyName || customerName);
   };
 
   const extractPincode = (address) => {
@@ -842,7 +955,9 @@ export default function QuotationModal() {
       const updatedItems = [...prevItems];
       let newValue = value;
 
-      if (["cut_width", "length", "count", "mrp", "buy_price", "quantity", "discount", "tax_rate", "packing_charges", "freight_charges", "profit_percentage"].includes(field)) {
+      if (field === "use_length") {
+        newValue = Boolean(value);
+      } else if (["cut_width", "length", "count", "mrp", "buy_price", "quantity", "discount", "tax_rate", "packing_charges", "freight_charges", "profit_percentage"].includes(field)) {
         newValue = parseFloat(value) || 0;
       }
 
@@ -851,9 +966,9 @@ export default function QuotationModal() {
         [field]: newValue
       };
 
-      if (["cut_width", "length", "quantity"].includes(field)) {
+      if (["cut_width", "length", "quantity", "use_length"].includes(field)) {
         const width = updatedItems[index].cut_width || 1;
-        const length = updatedItems[index].length || 1;
+        const length = shouldUseLength(updatedItems[index]) ? (updatedItems[index].length || 1) : 1;
         const qty = updatedItems[index].quantity || 1;
         updatedItems[index].count = width * length * qty;
       }
@@ -862,8 +977,151 @@ export default function QuotationModal() {
     });
   }
 
+  function toggleAllUseLength(checked) {
+    setItems(prevItems => prevItems.map(item => {
+      const width = item.cut_width || 1;
+      const length = checked ? (item.length || 1) : 1;
+      const qty = item.quantity || 1;
+      return {
+        ...item,
+        use_length: checked,
+        count: width * length * qty
+      };
+    }));
+  }
+
   function addItemViaPopup() {
     setShowItemPopup(true);
+  }
+
+  function handlePickLastSoldItem(soldItem) {
+    const matchName = (soldItem.item_name || "").trim().toLowerCase();
+    const matchBrandCode = (soldItem.brand_code || "").trim().toLowerCase();
+    const matchBatch = (soldItem.batch_no || soldItem.batch_code || "").trim().toLowerCase();
+
+    const matchedStock =
+      allStockBatches.find(s => matchBatch && (s["Batch Code"] || "").trim().toLowerCase() === matchBatch) ||
+      allStockBatches.find(s => matchBrandCode && (s["Brand Code"] || "").trim().toLowerCase() === matchBrandCode) ||
+      allStockBatches.find(s => matchName && (s["Item Name"] || "").trim().toLowerCase() === matchName) ||
+      stockItems.find(s => matchName && (s["Item Name"] || "").trim().toLowerCase() === matchName) ||
+      null;
+
+    const stockToUse = matchedStock || {
+      "Item Name": soldItem.item_name || "",
+      "Brand": "",
+      "Brand Code": soldItem.brand_code || "",
+      "HSN": soldItem.hsn_sac || "",
+      "Brand Description": "",
+      "Width": soldItem.cut_width || soldItem.width || 1,
+      "Length": soldItem.length || 1,
+      "Batch Code": soldItem.batch_no || "",
+      "MRP": Number(soldItem.mrp ?? soldItem.price_per_unit ?? 0),
+      "Buy Price": 0,
+      "Unit": soldItem.unit || "pcs",
+      "Qty": 0
+    };
+
+    const matchingBatches = allStockBatches.filter(s =>
+      (stockToUse["Brand Code"] && s["Brand Code"] === stockToUse["Brand Code"]) ||
+      (stockToUse["Item Name"] && s["Item Name"] === stockToUse["Item Name"])
+    );
+    const uniqueBatchCodes = Array.from(new Set(matchingBatches.map(s => s["Batch Code"]).filter(Boolean)));
+    setAvailableBatchCodes(uniqueBatchCodes);
+
+    setSelectedStockItem(stockToUse);
+    setItemSearchTerm(stockToUse["Item Name"] || "");
+    setNewItemBrandCode(stockToUse["Brand Code"] || soldItem.brand_code || "");
+    setNewItemSupplierPartNo(soldItem.brand_code || stockToUse["Brand Code"] || "");
+    setNewItemBatchCode(stockToUse["Batch Code"] || soldItem.batch_no || "");
+    setNewItemCutWidth(String(soldItem.cut_width || soldItem.width || stockToUse["Width"] || 1));
+    setNewItemLength(String(soldItem.length || stockToUse["Length"] || 1));
+    setNewItemQuantity(String(soldItem.quantity || 1));
+    setNewItemCustomerDescription("");
+    setShowResults(false);
+    setShowItemPopup(true);
+  }
+
+  function renderCustomerLastSoldSection(inPopup = false) {
+    const customerLabel = (billTo || contactPerson || "").trim();
+    if (!customerLabel) return null;
+
+    return (
+      <div className={`card ${inPopup ? "mb-3" : "mb-4"} border-info shadow-sm mobile-card`}>
+        <div className="card-header bg-info bg-opacity-10 d-flex justify-content-between align-items-center py-2">
+          <h6 className="mb-0 text-dark">
+            <i className="bi bi-clock-history me-2 text-info"></i>
+            Last Sold Items for <strong>{customerLabel}</strong>
+          </h6>
+          <div className="d-flex align-items-center gap-2">
+            {loadingLastSold && <span className="spinner-border spinner-border-sm text-info" role="status"></span>}
+            <span className="badge bg-info text-dark">
+              {customerLastSoldItems.length} record{customerLastSoldItems.length === 1 ? "" : "s"}
+            </span>
+          </div>
+        </div>
+        <div className="card-body p-0">
+          {customerLastSoldItems.length === 0 ? (
+            <div className="p-3 text-center text-muted small">
+              {loadingLastSold ? "Loading customer purchase history..." : `No previous sold items found for "${customerLabel}".`}
+            </div>
+          ) : (
+            <div className="table-responsive" style={{ maxHeight: inPopup ? "180px" : "210px", overflowY: "auto" }}>
+              <table className="table table-sm table-hover mb-0 align-middle">
+                <thead className="table-light sticky-top">
+                  <tr>
+                    <th>Date</th>
+                    <th>Item Name</th>
+                    <th>Code / Batch</th>
+                    <th>Size (W×L)</th>
+                    <th>Qty</th>
+                    <th>NBP / Rate</th>
+                    <th>Source</th>
+                    <th className="text-end">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {customerLastSoldItems.map((sold, idx) => (
+                    <tr key={`${sold.source}-${sold.id}-${idx}`}>
+                      <td className="small text-nowrap">{sold.sold_date || "-"}</td>
+                      <td className="fw-semibold small">{sold.item_name}</td>
+                      <td className="small">
+                        {sold.brand_code && <span className="badge bg-secondary me-1">{sold.brand_code}</span>}
+                        {sold.batch_no && <span className="badge bg-light text-dark border">{sold.batch_no}</span>}
+                        {!sold.brand_code && !sold.batch_no && "-"}
+                      </td>
+                      <td className="small text-nowrap">
+                        {((sold.cut_width ?? sold.width) || sold.length)
+                          ? `${sold.cut_width ?? sold.width ?? 0}mm × ${sold.length ?? 0}M`
+                          : "-"}
+                      </td>
+                      <td className="small">{sold.quantity || 0} {sold.unit || "pcs"}</td>
+                      <td className="small text-success fw-semibold">
+                        ₹{Number(sold.price_per_unit || sold.mrp || 0).toFixed(2)}
+                      </td>
+                      <td className="small">
+                        <span className={`badge ${(sold.source === "sales_order" || sold.source === "quotation") ? "bg-primary" : "bg-success"}`}>
+                          {sold.source_label || ((sold.source === "sales_order" || sold.source === "quotation") ? "Order/Quote" : "Stock Sold")}
+                        </span>
+                      </td>
+                      <td className="text-end">
+                        <button
+                          type="button"
+                          className="btn btn-outline-primary btn-sm py-0 px-2"
+                          onClick={() => handlePickLastSoldItem(sold)}
+                          title="Pre-fill this item from stock"
+                        >
+                          <i className="bi bi-plus-circle me-1"></i>Use
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    );
   }
 
   function removeItem(index) {
@@ -872,8 +1130,11 @@ export default function QuotationModal() {
 
   const basePrice = (item) => {
     const mrp = parseFloat(item.mrp) || 0;
-    const length = parseFloat(item.length) || 0;
     const width = parseFloat(item.cut_width) || 0;
+    if (!shouldUseLength(item)) {
+      return mrp * width;
+    }
+    const length = parseFloat(item.length) || 0;
     return mrp * length * width;
   };
 
@@ -921,9 +1182,12 @@ export default function QuotationModal() {
   };
 
   const calculateCount = (item) => {
-    const length = parseFloat(item.length) || 0;
     const width = parseFloat(item.cut_width) || 0;
     const qty = parseFloat(item.quantity) || 0;
+    if (!shouldUseLength(item)) {
+      return width * qty;
+    }
+    const length = parseFloat(item.length) || 0;
     return length * width * qty;
   };
 
@@ -1090,10 +1354,12 @@ export default function QuotationModal() {
     const totals = calculateTotals();
 
     const preparedItems = items.map(item => {
+      const cleanBaseDescription = parseItemDescriptionTags(item).description || "";
       const enhancedDescription = [
-        item.description || "",
+        cleanBaseDescription,
         item.customer_description ? `[CUSTOMER_DESC:${item.customer_description}]` : "",
-        item.brand_code ? `[BRAND_CODE:${item.brand_code}]` : ""
+        item.brand_code ? `[BRAND_CODE:${item.brand_code}]` : "",
+        item.use_length === false ? "[USE_LENGTH:false]" : ""
       ]
         .filter(part => part.trim() !== "")
         .join(" ");
@@ -1134,7 +1400,14 @@ export default function QuotationModal() {
       quote_number: quoteNo,
       date: date,
       time: time,
-      issuer_details: issuer,
+      issuer_details: {
+        ...issuer,
+        company_pincode: companyPincode,
+        cc_email: ccEmail,
+        payment_terms: paymentTerms,
+        delivery_terms: deliveryTerms,
+        remarks: quotationRemarks,
+      },
       company_id: finalCompanyId,
       company_name: billTo,
       company_address: companyAddress,
@@ -1178,6 +1451,7 @@ export default function QuotationModal() {
           : `✅ Quotation saved successfully!\n\nQuote: ${quoteNo}\nCompany: ${billTo}\nGrand Total: ₹${totals.grandTotal}`;
 
         alert(successMessage);
+        notifyDataChange("QUOTATION_UPDATED", { source: "quotation_create", quoteNo });
 
         await fetchQuotations();
         await fetchQuotationCounts();
@@ -1258,33 +1532,13 @@ export default function QuotationModal() {
         const quoteData = response.data.data;
 
         const parsedItems = (quoteData.items || []).map(item => {
-          let brand_code = "";
-          let customer_description = "";
-          let description = item.description || "";
-
-          if (description) {
-            try {
-              if (description.includes('[BRAND_CODE:') && description.includes('[CUSTOMER_DESC:')) {
-                const brandCodeMatch = description.match(/\[BRAND_CODE:(.*?)\]/);
-                const customerDescMatch = description.match(/\[CUSTOMER_DESC:(.*?)\]/);
-
-                if (brandCodeMatch) brand_code = brandCodeMatch[1];
-                if (customerDescMatch) customer_description = customerDescMatch[1];
-
-                description = description
-                  .replace(/\[BRAND_CODE:.*?\]/, '')
-                  .replace(/\[CUSTOMER_DESC:.*?\]/, '')
-                  .trim();
-              }
-            } catch (e) {
-              console.error("Error parsing description:", e);
-            }
-          }
+          const { brand_code, customer_description, use_length, description } = parseItemDescriptionTags(item);
 
           return {
             ...item,
             brand_code: brand_code || "",
             customer_description: customer_description || "",
+            use_length,
             description: description,
             count: calculateCount(item),
             discount: item.discount ?? 0,
@@ -1300,19 +1554,19 @@ export default function QuotationModal() {
         setSelectedCompanyId(quoteData.company_id || "");
         setBillTo(quoteData.company_name || "");
         setCompanyAddress(quoteData.company_address || "");
-        setCompanyPincode(quoteData.company_pincode || "");
+        setCompanyPincode(quoteData.company_pincode || quoteData.issuer_details?.company_pincode || "");
         setCompanyGstin(quoteData.company_gstin || "");
         setContactPerson(quoteData.contact_person || "");
         setContactMob(quoteData.contact_mobile || "");
         setContactEmail(quoteData.contact_email || "");
-        setCcEmail(quoteData.cc_email || "");
-        setPaymentTerms(quoteData.payment_terms || quoteData.issuer_details?.payment_terms || "Immediate");
-        setDeliveryTerms(quoteData.delivery_terms || quoteData.issuer_details?.delivery_terms || "Within 7-10 business days");
+        setCcEmail(quoteData.cc_email || quoteData.issuer_details?.cc_email || "");
+        setPaymentTerms(getQuotationPaymentTerms(quoteData) || "Immediate");
+        setDeliveryTerms(getQuotationDeliveryTerms(quoteData) || "Within 7-10 business days");
         setQuoteNo(quoteData.quote_number || "");
         setQuotationPacking((quoteData.total_packing ?? quoteData.totals?.totalPacking ?? 0).toString());
         setQuotationFreight((quoteData.total_freight ?? quoteData.totals?.totalFreight ?? 0).toString());
         setQuotationGstRate((quoteData.items?.[0]?.tax_rate ?? quoteData.tax_rate ?? 18).toString());
-        setQuotationRemarks(quoteData.remarks || quoteData.notes_remarks || "");
+        setQuotationRemarks(getQuotationRemarks(quoteData));
         setItems(parsedItems);
 
         setEditingQuotation(quoteData);
@@ -1328,20 +1582,29 @@ export default function QuotationModal() {
       setSelectedCompanyId("");
       setBillTo(quotation.company_name || quotation.billTo || "");
       setCompanyAddress(quotation.company_address || "");
-      setCompanyPincode(quotation.company_pincode || "");
+      setCompanyPincode(quotation.company_pincode || quotation.issuer_details?.company_pincode || "");
       setCompanyGstin(quotation.company_gstin || "");
       setContactPerson(quotation.contact_person || quotation.contactPerson || "");
       setContactMob(quotation.contact_mobile || quotation.contactMob || "");
       setContactEmail(quotation.contact_email || quotation.contactEmail || "");
-      setCcEmail(quotation.cc_email || quotation.ccEmail || "");
-      setPaymentTerms(quotation.payment_terms || quotation.paymentTerms || quotation.issuer_details?.payment_terms || "Immediate");
-      setDeliveryTerms(quotation.delivery_terms || quotation.deliveryTerms || quotation.issuer_details?.delivery_terms || "Within 7-10 business days");
+      setCcEmail(quotation.cc_email || quotation.ccEmail || quotation.issuer_details?.cc_email || "");
+      setPaymentTerms(getQuotationPaymentTerms(quotation) || "Immediate");
+      setDeliveryTerms(getQuotationDeliveryTerms(quotation) || "Within 7-10 business days");
       setQuoteNo(quotation.quote_number || quotation.quoteNo || "");
       setQuotationPacking((quotation.total_packing || quotation.totals?.totalPacking || 0).toString());
       setQuotationFreight((quotation.total_freight || quotation.totals?.totalFreight || 0).toString());
       setQuotationGstRate((quotation.items?.[0]?.tax_rate || quotation.tax_rate || 18).toString());
-      setQuotationRemarks(quotation.remarks || "");
-      setItems(quotation.items || []);
+      setQuotationRemarks(getQuotationRemarks(quotation));
+      setItems((quotation.items || []).map(item => {
+        const { brand_code, customer_description, use_length, description } = parseItemDescriptionTags(item);
+        return {
+          ...item,
+          brand_code: brand_code || "",
+          customer_description: customer_description || "",
+          use_length,
+          description,
+        };
+      }));
 
       setEditingQuotation(quotation);
       setIsEditing(true);
@@ -1421,10 +1684,12 @@ export default function QuotationModal() {
     const totals = calculateTotals();
 
     const preparedItems = items.map(item => {
+      const cleanBaseDescription = parseItemDescriptionTags(item).description || "";
       const enhancedDescription = [
-        item.description || "",
+        cleanBaseDescription,
         item.customer_description ? `[CUSTOMER_DESC:${item.customer_description}]` : "",
-        item.brand_code ? `[BRAND_CODE:${item.brand_code}]` : ""
+        item.brand_code ? `[BRAND_CODE:${item.brand_code}]` : "",
+        item.use_length === false ? "[USE_LENGTH:false]" : ""
       ]
         .filter(part => part.trim() !== "")
         .join(" ");
@@ -1466,7 +1731,14 @@ export default function QuotationModal() {
       quote_number: quoteNo,
       date: date,
       time: time,
-      issuer_details: issuer,
+      issuer_details: {
+        ...issuer,
+        company_pincode: companyPincode,
+        cc_email: ccEmail,
+        payment_terms: paymentTerms,
+        delivery_terms: deliveryTerms,
+        remarks: quotationRemarks,
+      },
       company_id: finalCompanyId,
       company_name: billTo,
       company_address: companyAddress,
@@ -1505,6 +1777,7 @@ export default function QuotationModal() {
           : `✅ Quotation updated successfully!\n\nQuote: ${quoteNo}\nStatus: ${editingQuotation.status || 'draft'}`;
 
         alert(successMessage);
+        notifyDataChange("QUOTATION_UPDATED", { source: "quotation_create", quoteNo });
 
         await fetchQuotations();
         await fetchQuotationCounts();
@@ -1616,6 +1889,7 @@ export default function QuotationModal() {
         const response = await axios.delete(`${API_BASE}/quotations/${quoteId}`);
 
         if (response.data.success) {
+          notifyDataChange("QUOTATION_UPDATED", { source: "quotation_delete", quoteId });
           await fetchQuotations();
           await fetchQuotationCounts();
         }
@@ -1698,39 +1972,55 @@ export default function QuotationModal() {
           .bank-details { 
             background-color: #f8f9fa; 
             border: 1px solid #dee2e6;
-            padding: 15px;
-            margin-top: 15px;
+            padding: 10px 12px;
+            margin-top: 10px;
             border-radius: 5px;
           }
           .bank-details-row {
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 10px;
           }
           .qr-code-container {
-            text-align: right;
-            padding-left: 20px;
+            text-align: center;
+            padding-left: 10px;
+          }
+          .company-logo { max-width: 90px; max-height: 90px; object-fit: contain; }
+          .qr-code { max-width: 95px; max-height: 95px; object-fit: contain; }
+          .issuer-details h2 { font-size: 20px; margin-bottom: 3px; }
+          .issuer-details p { font-size: 12px; line-height: 1.3; margin-bottom: 1px; }
+          .single-line-box {
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            padding: 6px 10px;
+            border-radius: 4px;
+            margin-top: 8px;
+            font-size: 12px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
           }
         </style>
       </head>
       <body>
         <div class="container mt-3">
           <div class="invoice-header">
-            <div class="row">
+            <div class="row align-items-center">
               <div class="col-2">
                 <img src="${companyLogo}" alt="Company Logo" class="company-logo">
               </div>
-              <div class="col-5">
-                <h1 class="mb-1">${issuer.name}</h1>
-                <p class="mb-1" style="white-space: pre-line;">${issuer.address}</p>
-                <p class="mb-1">Phone: ${issuer.phone} | Website: ${issuer.website}</p>
-                <p class="mb-1">Email: ${issuer.email}</p>
-                <p class="mb-1">GSTIN: ${issuer.gstin} | State: ${issuer.stateCode}</p>
+              <div class="col-6 issuer-details">
+                <h2 class="mb-1">${issuer.name}</h2>
+                <p>${issuer.address}</p>
+                <p>Phone: ${issuer.phone} | Website: ${issuer.website}</p>
+                <p>Email: ${issuer.email}</p>
+                <p>GSTIN: ${issuer.gstin} | State: ${issuer.stateCode}</p>
               </div>
-              <div class="col-5 text-end">
-                <h2 class="text-primary mb-2">QUOTATION</h2>
+              <div class="col-4 text-end">
+                <h2 class="text-primary mb-1">QUOTATION</h2>
                 <p class="mb-1"><strong>Quote No:</strong> ${quotation.quote_number || quotation.quoteNo}</p>
-                <p class="mb-1"><strong>Date:</strong> ${quotation.date || quotation.date}</p>
+                <p class="mb-0"><strong>Date:</strong> ${quotation.date || quotation.date}</p>
               </div>
             </div>
           </div>
@@ -1748,8 +2038,8 @@ export default function QuotationModal() {
               <p class="mb-1"><strong>${quotation.contact_person || quotation.contactPerson}</strong></p>
               <p class="mb-1">Phone: ${quotation.contact_mobile || quotation.contactMob}</p>
               <p class="mb-1">Email: ${quotation.contact_email || quotation.contactEmail}</p>
-              ${(quotation.payment_terms || quotation.paymentTerms || quotation.issuer_details?.payment_terms) ? `
-                <p class="mb-1"><strong>Payment Terms:</strong> ${quotation.payment_terms || quotation.paymentTerms || quotation.issuer_details?.payment_terms}</p>
+              ${getQuotationPaymentTerms(quotation) ? `
+                <p class="mb-1"><strong>Payment Terms:</strong> ${getQuotationPaymentTerms(quotation)}</p>
               ` : ''}
               ${quotation.cc_email || quotation.ccEmail ? `
                 <p class="mb-1">CC: ${quotation.cc_email || quotation.ccEmail} <span class="cc-badge">CC</span></p>
@@ -1776,31 +2066,22 @@ export default function QuotationModal() {
               </thead>
               <tbody>
                 ${items.map((item, index) => {
-      let customer_description = "";
-      let display_description = item.description || "";
-
-      if (display_description) {
-        try {
-          if (display_description.includes('[CUSTOMER_DESC:')) {
-            const customerDescMatch = display_description.match(/\[CUSTOMER_DESC:(.*?)\]/);
-            if (customerDescMatch) customer_description = customerDescMatch[1];
-          }
-        } catch (e) {
-          console.error("Error parsing description:", e);
-        }
-      }
-
-      const itemPricePerUnit = pricePerUnit(item);
-      const totalAmount = calculateTotal(item);
+      const { brand_code, customer_description, use_length } = parseItemDescriptionTags(item);
+      const effectiveItem = { ...item, use_length };
+      const itemPricePerUnit = pricePerUnit(effectiveItem);
+      const totalAmount = calculateTotal(effectiveItem);
 
       return `
                     <tr>
                       <td>${index + 1}</td>
-                      <td><strong>${item.item_name}</strong></td>
+                      <td>
+                        <div><strong>${item.item_name}</strong></div>
+                        ${brand_code ? `<div class="text-muted" style="font-size: 10px;">Code: ${brand_code}</div>` : ''}
+                      </td>
                       <td>${item.customer_part_no || item.supplier_part_no || ''}</td>
-                      <td>${customer_description || item.customer_description || ''}</td>
+                      <td>${customer_description || ''}</td>
                       <td>${item.cut_width || ''}</td>
-                      <td>${item.length || ''}</td>
+                      <td>${use_length ? (item.length || '') : '-'}</td>
                       <td>${item.quantity || ''}</td>
                       <td>${item.unit || ''}</td>
                       <td>₹${itemPricePerUnit.toFixed(2)}</td>
@@ -1813,27 +2094,23 @@ export default function QuotationModal() {
             </table>
           </div>
           
-          <div class="row mt-3">
+          <div class="row mt-3 align-items-start">
             <div class="col-7">
-              <h5 class="mb-2">Tax Summary:</h5>
-              <table class="table table-bordered table-sm summary-table">
-                <thead class="table-light">
-                   <tr>
-                    <th>GST %</th>
-                    <th>Taxable Amount</th>
-                    <th>Tax Amount</th>
-                   </tr>
-                </thead>
-                <tbody>
-                  ${Object.entries(taxSummary).map(([rate, amount]) => `
-                    <tr>
-                      <td>${rate}%</td>
-                      <td>₹${(amount / (parseFloat(rate) / 100)).toFixed(2)}</td>
-                      <td>₹${amount.toFixed(2)}</td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
+              <div class="bank-details" style="margin-top: 0;">
+                <div class="bank-details-row">
+                  <div style="flex: 1;">
+                    <h5 class="mb-2">Bank Details:</h5>
+                    <p class="mb-1"><strong>Account No:</strong> ${bankDetails.accountNo}</p>
+                    <p class="mb-1"><strong>Account Title:</strong> ${bankDetails.accountTitle}</p>
+                    <p class="mb-1"><strong>IFSC Code:</strong> ${bankDetails.ifscCode}</p>
+                    <p class="mb-0"><strong>Bank:</strong> HDFC Bank</p>
+                  </div>
+                  <div class="qr-code-container">
+                    <h5 class="mb-1">QR Code:</h5>
+                    <img src="${qrCodeImage}" alt="QR Code" class="qr-code">
+                  </div>
+                </div>
+              </div>
             </div>
             <div class="col-5">
               <div class="card border-0">
@@ -1864,36 +2141,21 @@ export default function QuotationModal() {
               </div>
             </div>
           </div>
-          
-          <div class="bank-details mt-4">
-            <div class="bank-details-row">
-              <div style="flex: 1;">
-                <h5 class="mb-2">Bank Details:</h5>
-                <div class="row">
-                  <div class="col-md-6">
-                    <p class="mb-1"><strong>Account No:</strong> ${bankDetails.accountNo}</p>
-                    <p class="mb-1"><strong>Account Title:</strong> ${bankDetails.accountTitle}</p>
-                  </div>
-                  <div class="col-md-6">
-                    <p class="mb-1"><strong>IFSC Code:</strong> ${bankDetails.ifscCode}</p>
-                    <p class="mb-1"><strong>Bank:</strong> HDFC Bank</p>
-                  </div>
-                </div>
-              </div>
-              <div class="qr-code-container">
-                <h5 class="mb-2">QR Code:</h5>
-                <img src="${qrCodeImage}" alt="QR Code" class="qr-code">
-              </div>
-            </div>
+
+          <div class="single-line-box">
+            <strong>Delivery Terms:</strong>
+            <span>${getQuotationDeliveryTerms(quotation) || 'Within 7-10 business days'}</span>
           </div>
-          
-          <div class="mt-3 p-2 bg-light rounded">
-            <h5>Terms & Notes:</h5>
-            ${(quotation.delivery_terms || quotation.deliveryTerms || quotation.issuer_details?.delivery_terms) ? `
-              <p class="mb-1"><strong>Delivery Terms:</strong> ${quotation.delivery_terms || quotation.deliveryTerms || quotation.issuer_details?.delivery_terms}</p>
-            ` : ''}
-            <p class="mb-0">${quotation.notes || 'Please process this quote as per the terms mentioned. All prices are in INR and inclusive of GST.'}</p>
-            <p class="mb-0 mt-1"><strong>Valid for 30 days from the date of issue.</strong></p>
+
+          ${getQuotationRemarks(quotation) ? `
+            <div class="single-line-box">
+              <strong>Remarks:</strong>
+              <span>${getQuotationRemarks(quotation)}</span>
+            </div>
+          ` : ''}
+
+          <div class="mt-2 p-2 bg-light rounded">
+            <p class="mb-0">${getCleanNotes(quotation.notes) || 'Please process this quote as per the terms mentioned. All prices are in INR and inclusive of GST.'} <strong>Valid for 30 days from the date of issue.</strong></p>
           </div>
           
           <div class="no-print mt-3 text-center">
@@ -2154,6 +2416,7 @@ export default function QuotationModal() {
           item_status: "pending",
           customer_description: item.customer_description || "",
           brand_code: item.brand_code || "",
+          use_length: true,
           profit_percentage: 20,
           price_per_unit: pricePerUnit
         };
@@ -3019,9 +3282,9 @@ export default function QuotationModal() {
                     <i className="bi bi-truck me-1"></i>
                     Delivery Terms
                   </label>
-                  <textarea
+                  <input
+                    type="text"
                     className="form-control"
-                    rows="2"
                     value={deliveryTerms}
                     onChange={(e) => setDeliveryTerms(e.target.value)}
                     placeholder="Enter delivery terms (e.g. Delivery within 7-10 business days / Ex-Factory)"
@@ -3072,6 +3335,8 @@ export default function QuotationModal() {
                   </div>
                 </div>
 
+                {renderCustomerLastSoldSection(false)}
+
                 <div className="card mb-4 mobile-card">
                   <div className="card-header bg-light">
                     <div className="d-flex justify-content-between align-items-center mobile-stack">
@@ -3098,7 +3363,18 @@ export default function QuotationModal() {
                               <th width="110">Cust Part No</th>
                               <th width="130">Cust Desc</th>
                               <th width="85">Width (mm)</th>
-                              <th width="80">Length (M)</th>
+                              <th width="95">
+                                <div className="d-flex align-items-center gap-1">
+                                  <input
+                                    type="checkbox"
+                                    className="form-check-input mt-0"
+                                    checked={items.length > 0 && items.every(it => it.use_length !== false)}
+                                    onChange={(e) => toggleAllUseLength(e.target.checked)}
+                                    title="Use Length in calculation for all items"
+                                  />
+                                  <span>Length (M)</span>
+                                </div>
+                              </th>
                               <th width="70">Qty</th>
                               <th width="60">Unit</th>
                               <th width="80">NBP</th>
@@ -3149,14 +3425,27 @@ export default function QuotationModal() {
                                   />
                                 </td>
                                 <td>
-                                  <input
-                                    type="number"
-                                    className="form-control form-control-sm"
-                                    min="1"
-                                    step="0.1"
-                                    value={item.length}
-                                    onChange={(e) => handleItemChange(index, "length", e.target.value)}
-                                  />
+                                  <div className="d-flex flex-column gap-1">
+                                    <label className="form-check-label d-flex align-items-center gap-1 small text-muted mb-0" style={{ cursor: 'pointer', fontSize: '0.72rem' }}>
+                                      <input
+                                        type="checkbox"
+                                        className="form-check-input mt-0"
+                                        checked={item.use_length !== false}
+                                        onChange={(e) => handleItemChange(index, "use_length", e.target.checked)}
+                                        title="Use Length in calculation for this item"
+                                      />
+                                      <span>{item.use_length !== false ? "Use" : "Width only"}</span>
+                                    </label>
+                                    <input
+                                      type="number"
+                                      className="form-control form-control-sm"
+                                      min="1"
+                                      step="0.1"
+                                      disabled={item.use_length === false}
+                                      value={item.length}
+                                      onChange={(e) => handleItemChange(index, "length", e.target.value)}
+                                    />
+                                  </div>
                                 </td>
                                 <td>
                                   <input
@@ -3287,9 +3576,9 @@ export default function QuotationModal() {
                           <label className="form-label fw-bold small">
                             <i className="bi bi-chat-left-text me-1 text-primary"></i>Remarks:
                           </label>
-                          <textarea
+                          <input
+                            type="text"
                             className="form-control"
-                            rows="2"
                             value={quotationRemarks}
                             onChange={(e) => setQuotationRemarks(e.target.value)}
                             placeholder="Enter quotation remarks..."
@@ -3564,9 +3853,9 @@ export default function QuotationModal() {
                     <i className="bi bi-truck me-1"></i>
                     Delivery Terms
                   </label>
-                  <textarea
+                  <input
+                    type="text"
                     className="form-control"
-                    rows="2"
                     value={deliveryTerms}
                     onChange={(e) => setDeliveryTerms(e.target.value)}
                     placeholder="Enter delivery terms (e.g. Delivery within 7-10 business days / Ex-Factory)"
@@ -3654,6 +3943,8 @@ export default function QuotationModal() {
                   </div>
                 </div>
 
+                {renderCustomerLastSoldSection(false)}
+
                 <div className="card mb-4 mobile-card">
                   <div className="card-header bg-light">
                     <div className="d-flex justify-content-between align-items-center mobile-stack">
@@ -3680,7 +3971,18 @@ export default function QuotationModal() {
                               <th style={{ minWidth: '110px' }}>Cust Part No</th>
                               <th style={{ minWidth: '130px' }}>Cust Desc</th>
                               <th style={{ minWidth: '85px' }}>Width (mm)</th>
-                              <th style={{ minWidth: '80px' }}>Length (M)</th>
+                              <th style={{ minWidth: '95px' }}>
+                                <div className="d-flex align-items-center gap-1">
+                                  <input
+                                    type="checkbox"
+                                    className="form-check-input mt-0"
+                                    checked={items.length > 0 && items.every(it => it.use_length !== false)}
+                                    onChange={(e) => toggleAllUseLength(e.target.checked)}
+                                    title="Use Length in calculation for all items"
+                                  />
+                                  <span>Length (M)</span>
+                                </div>
+                              </th>
                               <th style={{ minWidth: '75px' }}>Qty</th>
                               <th style={{ minWidth: '60px' }}>Unit</th>
                               <th style={{ minWidth: '90px' }}>NBP</th>
@@ -3731,14 +4033,27 @@ export default function QuotationModal() {
                                   />
                                 </td>
                                 <td>
-                                  <input
-                                    type="number"
-                                    className="form-control form-control-sm"
-                                    min="1"
-                                    step="0.1"
-                                    value={item.length}
-                                    onChange={(e) => handleItemChange(index, "length", e.target.value)}
-                                  />
+                                  <div className="d-flex flex-column gap-1">
+                                    <label className="form-check-label d-flex align-items-center gap-1 small text-muted mb-0" style={{ cursor: 'pointer', fontSize: '0.72rem' }}>
+                                      <input
+                                        type="checkbox"
+                                        className="form-check-input mt-0"
+                                        checked={item.use_length !== false}
+                                        onChange={(e) => handleItemChange(index, "use_length", e.target.checked)}
+                                        title="Use Length in calculation for this item"
+                                      />
+                                      <span>{item.use_length !== false ? "Use" : "Width only"}</span>
+                                    </label>
+                                    <input
+                                      type="number"
+                                      className="form-control form-control-sm"
+                                      min="1"
+                                      step="0.1"
+                                      disabled={item.use_length === false}
+                                      value={item.length}
+                                      onChange={(e) => handleItemChange(index, "length", e.target.value)}
+                                    />
+                                  </div>
                                 </td>
                                 <td>
                                   <input
@@ -3869,9 +4184,9 @@ export default function QuotationModal() {
                           <label className="form-label fw-bold small">
                             <i className="bi bi-chat-left-text me-1 text-primary"></i>Remarks:
                           </label>
-                          <textarea
+                          <input
+                            type="text"
                             className="form-control"
-                            rows="2"
                             value={quotationRemarks}
                             onChange={(e) => setQuotationRemarks(e.target.value)}
                             placeholder="Enter quotation remarks..."
@@ -3977,20 +4292,22 @@ export default function QuotationModal() {
                             src={companyLogo}
                             alt="Company Logo"
                             className="img-fluid"
-                            style={{ maxWidth: '120px', maxHeight: '120px', objectFit: 'contain' }}
+                            style={{ maxWidth: '90px', maxHeight: '90px', objectFit: 'contain' }}
                             onError={(e) => {
                               e.target.style.display = 'none';
                             }}
                           />
                         </div>
-                        <div className="col-5">
-                          <h1 className="mb-1 mobile-text-small">{issuer.name}</h1>
-                          <p className="mb-1 mobile-text-small" style={{ whiteSpace: 'pre-line' }}>{issuer.address}</p>
-                          <p className="mb-1 mobile-text-small">Phone: {issuer.phone} | Website: {issuer.website}</p>
-                          <p className="mb-1 mobile-text-small">Email: {issuer.email}</p>
-                          <p className="mb-1 mobile-text-small">GSTIN: {issuer.gstin} | State: {issuer.stateCode}</p>
+                        <div className="col-6">
+                          <h2 className="mb-1 mobile-text-small">{issuer.name}</h2>
+                          <div style={{ fontSize: '0.84rem', lineHeight: '1.3' }}>
+                            <p className="mb-0 mobile-text-small">{issuer.address}</p>
+                            <p className="mb-0 mobile-text-small">Phone: {issuer.phone} | Website: {issuer.website}</p>
+                            <p className="mb-0 mobile-text-small">Email: {issuer.email}</p>
+                            <p className="mb-0 mobile-text-small">GSTIN: {issuer.gstin} | State: {issuer.stateCode}</p>
+                          </div>
                         </div>
-                        <div className="col-5 text-end">
+                        <div className="col-4 text-end">
                           <h2 className="text-warning mb-2">QUOTATION (EDIT)</h2>
                           <p className="mb-1 mobile-text-small"><strong>Quote No:</strong> {quoteNo}</p>
                           <p className="mb-1 mobile-text-small"><strong>Date:</strong> {date}</p>
@@ -4041,40 +4358,58 @@ export default function QuotationModal() {
                           </tr>
                         </thead>
                         <tbody>
-                          {items.map((item, index) => (
-                            <tr key={item.id}>
-                              <td>{index + 1}</td>
-                              <td><strong className="mobile-text-small">{item.item_name}</strong></td>
-                              <td>{item.customer_part_no || item.supplier_part_no || ''}</td>
-                              <td>{item.customer_description || ''}</td>
-                              <td>{item.cut_width}</td>
-                              <td>{item.length}</td>
-                              <td>{item.quantity} {item.unit || ''}</td>
-                              <td>₹{pricePerUnit(item).toFixed(2)}</td>
-                              <td>{item.tax_rate}%</td>
-                              <td><strong>₹{calculateTotal(item).toFixed(2)}</strong></td>
-                            </tr>
-                          ))}
+                          {items.map((item, index) => {
+                            const { brand_code, customer_description, use_length } = parseItemDescriptionTags(item);
+                            const effectiveItem = { ...item, use_length };
+                            return (
+                              <tr key={item.id}>
+                                <td>{index + 1}</td>
+                                <td>
+                                  <div className="fw-bold mobile-text-small">{item.item_name}</div>
+                                  {brand_code && <div className="text-muted small">Code: {brand_code}</div>}
+                                </td>
+                                <td>{item.customer_part_no || item.supplier_part_no || ''}</td>
+                                <td>{customer_description || ''}</td>
+                                <td>{item.cut_width}</td>
+                                <td>{use_length ? item.length : '-'}</td>
+                                <td>{item.quantity} {item.unit || ''}</td>
+                                <td>₹{pricePerUnit(effectiveItem).toFixed(2)}</td>
+                                <td>{item.tax_rate}%</td>
+                                <td><strong>₹{calculateTotal(effectiveItem).toFixed(2)}</strong></td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
 
-                    <div className="row mt-4 mobile-row">
-                      <div className="col-md-6 col-12 mb-3">
-                        <div className="card border-0 mobile-card p-3" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '6px' }}>
-                          <label className="form-label fw-bold mb-2">
-                            <i className="bi bi-truck me-2 text-primary"></i>Delivery Terms:
-                          </label>
-                          <textarea
-                            className="form-control"
-                            rows="3"
-                            value={deliveryTerms}
-                            onChange={(e) => setDeliveryTerms(e.target.value)}
-                            placeholder="Enter delivery terms (e.g. Within 7-10 business days / Ex-Factory)"
-                          />
+                    <div className="row mt-4 mobile-row align-items-start">
+                      <div className="col-md-7 col-12 mb-3">
+                        <div className="bank-details p-3 mobile-card" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '5px' }}>
+                          <div className="d-flex justify-content-between align-items-center mobile-stack gap-2">
+                            <div style={{ flex: 1 }} className="mobile-full-width">
+                              <h5 className="mb-2">Bank Details:</h5>
+                              <p className="mb-1 mobile-text-small"><strong>Account No:</strong> {bankDetails.accountNo}</p>
+                              <p className="mb-1 mobile-text-small"><strong>Account Title:</strong> {bankDetails.accountTitle}</p>
+                              <p className="mb-1 mobile-text-small"><strong>IFSC Code:</strong> {bankDetails.ifscCode}</p>
+                              <p className="mb-0 mobile-text-small"><strong>Bank:</strong> HDFC Bank</p>
+                            </div>
+                            <div className="text-center mobile-full-width">
+                              <h6 className="mb-1 fw-bold">QR Code:</h6>
+                              <img
+                                src={qrCodeImage}
+                                alt="QR Code"
+                                className="img-fluid"
+                                style={{ maxWidth: '100px', maxHeight: '100px', objectFit: 'contain' }}
+                                onError={(e) => {
+                                  e.target.style.display = 'none';
+                                }}
+                              />
+                            </div>
+                          </div>
                         </div>
                       </div>
-                      <div className="col-md-6 col-12 mb-3">
+                      <div className="col-md-5 col-12 mb-3">
                         <div className="card border-0 mobile-card">
                           <div className="card-body">
                             <h5 className="card-title">Total Summary</h5>
@@ -4109,43 +4444,30 @@ export default function QuotationModal() {
                       </div>
                     </div>
 
-                    <div className="bank-details mt-4 p-3" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '5px' }}>
-                      <div className="d-flex justify-content-between align-items-center mobile-stack">
-                        <div style={{ flex: 1 }} className="mobile-full-width">
-                          <h5 className="mb-2">Bank Details:</h5>
-                          <div className="row mobile-row">
-                            <div className="col-md-6">
-                              <p className="mb-1 mobile-text-small"><strong>Account No:</strong> {bankDetails.accountNo}</p>
-                              <p className="mb-1 mobile-text-small"><strong>Account Title:</strong> {bankDetails.accountTitle}</p>
-                            </div>
-                            <div className="col-md-6">
-                              <p className="mb-1 mobile-text-small"><strong>IFSC Code:</strong> {bankDetails.ifscCode}</p>
-                              <p className="mb-1 mobile-text-small"><strong>Bank:</strong> HDFC Bank</p>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="text-end mobile-full-width">
-                          <h5 className="mb-2">QR Code:</h5>
-                          <img
-                            src={qrCodeImage}
-                            alt="QR Code"
-                            className="img-fluid"
-                            style={{ maxWidth: '120px', maxHeight: '120px', objectFit: 'contain' }}
-                            onError={(e) => {
-                              e.target.style.display = 'none';
-                            }}
-                          />
-                        </div>
-                      </div>
+                    <div className="p-2 mb-2 rounded d-flex align-items-center gap-2" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6' }}>
+                      <label className="form-label fw-bold mb-0 text-nowrap mobile-text-small">
+                        <i className="bi bi-truck me-1 text-primary"></i>Delivery Terms:
+                      </label>
+                      <input
+                        type="text"
+                        className="form-control form-control-sm"
+                        value={deliveryTerms}
+                        onChange={(e) => setDeliveryTerms(e.target.value)}
+                        placeholder="Enter delivery terms (e.g. Within 7-10 business days / Ex-Factory)"
+                      />
                     </div>
 
-                    <div className="mt-3 p-2 bg-light rounded">
-                      <h5>Notes & Remarks:</h5>
-                      {quotationRemarks && (
-                        <p className="mb-1 mobile-text-small"><strong>Remarks:</strong> {quotationRemarks}</p>
-                      )}
-                      <p className="mb-0 mobile-text-small">Please process this quote as per the terms mentioned. All prices are in INR and inclusive of GST. Delivery within 7-10 business days.</p>
-                      <p className="mb-0 mt-2 mobile-text-small"><strong>Valid for 30 days from the date of issue.</strong></p>
+                    {quotationRemarks && (
+                      <div className="p-2 mb-2 rounded d-flex align-items-center gap-2" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6' }}>
+                        <strong className="text-nowrap mobile-text-small">
+                          <i className="bi bi-chat-left-text me-1 text-primary"></i>Remarks:
+                        </strong>
+                        <span className="mobile-text-small">{quotationRemarks}</span>
+                      </div>
+                    )}
+
+                    <div className="mt-2 p-2 bg-light rounded">
+                      <p className="mb-0 mobile-text-small">Please process this quote as per the terms mentioned. All prices are in INR and inclusive of GST. <strong>Valid for 30 days from the date of issue.</strong></p>
                     </div>
                   </div>
                 </div>
@@ -4186,6 +4508,7 @@ export default function QuotationModal() {
                 <button type="button" className="btn-close btn-close-white" onClick={() => setShowItemPopup(false)}></button>
               </div>
               <div className="modal-body">
+                {renderCustomerLastSoldSection(true)}
                 <div className="mb-3">
                   <label className="form-label">Search Stock Items</label>
                   <input
@@ -4720,6 +5043,7 @@ export default function QuotationModal() {
                             packing_charges: 0,
                             freight_charges: 0,
                             customer_description: newItemCustomerDescription,
+                            use_length: true,
                             profit_percentage: (newItemProfitPercentage !== "" && newItemProfitPercentage !== null && newItemProfitPercentage !== undefined) ? (parseFloat(newItemProfitPercentage) ?? 0) : 20,
                             item_status: "pending"
                           };
@@ -4773,20 +5097,22 @@ export default function QuotationModal() {
                             src={companyLogo}
                             alt="Company Logo"
                             className="img-fluid"
-                            style={{ maxWidth: '120px', maxHeight: '120px', objectFit: 'contain' }}
+                            style={{ maxWidth: '90px', maxHeight: '90px', objectFit: 'contain' }}
                             onError={(e) => {
                               e.target.style.display = 'none';
                             }}
                           />
                         </div>
-                        <div className="col-5">
-                          <h1 className="mb-1 mobile-text-small">{issuer.name}</h1>
-                          <p className="mb-1 mobile-text-small" style={{ whiteSpace: 'pre-line' }}>{issuer.address}</p>
-                          <p className="mb-1 mobile-text-small">Phone: {issuer.phone} | Website: {issuer.website}</p>
-                          <p className="mb-1 mobile-text-small">Email: {issuer.email}</p>
-                          <p className="mb-1 mobile-text-small">GSTIN: {issuer.gstin} | State: {issuer.stateCode}</p>
+                        <div className="col-6">
+                          <h2 className="mb-1 mobile-text-small">{issuer.name}</h2>
+                          <div style={{ fontSize: '0.84rem', lineHeight: '1.3' }}>
+                            <p className="mb-0 mobile-text-small">{issuer.address}</p>
+                            <p className="mb-0 mobile-text-small">Phone: {issuer.phone} | Website: {issuer.website}</p>
+                            <p className="mb-0 mobile-text-small">Email: {issuer.email}</p>
+                            <p className="mb-0 mobile-text-small">GSTIN: {issuer.gstin} | State: {issuer.stateCode}</p>
+                          </div>
                         </div>
-                        <div className="col-5 text-end">
+                        <div className="col-4 text-end">
                           <h2 className="text-primary mb-2">QUOTATION</h2>
                           <p className="mb-1 mobile-text-small"><strong>Quote No:</strong> {quoteNo}</p>
                           <p className="mb-1 mobile-text-small"><strong>Date:</strong> {date}</p>
@@ -4839,40 +5165,58 @@ export default function QuotationModal() {
                           </tr>
                         </thead>
                         <tbody>
-                          {items.map((item, index) => (
-                            <tr key={item.id}>
-                              <td>{index + 1}</td>
-                              <td><strong className="mobile-text-small">{item.item_name}</strong></td>
-                              <td>{item.customer_part_no || item.supplier_part_no || ''}</td>
-                              <td>{item.customer_description || ''}</td>
-                              <td>{item.cut_width}</td>
-                              <td>{item.length}</td>
-                              <td>{item.quantity} {item.unit || ''}</td>
-                              <td>₹{pricePerUnit(item).toFixed(2)}</td>
-                              <td>{item.tax_rate}%</td>
-                              <td><strong>₹{calculateTotal(item).toFixed(2)}</strong></td>
-                            </tr>
-                          ))}
+                          {items.map((item, index) => {
+                            const { brand_code, customer_description, use_length } = parseItemDescriptionTags(item);
+                            const effectiveItem = { ...item, use_length };
+                            return (
+                              <tr key={item.id}>
+                                <td>{index + 1}</td>
+                                <td>
+                                  <div className="fw-bold mobile-text-small">{item.item_name}</div>
+                                  {brand_code && <div className="text-muted small">Code: {brand_code}</div>}
+                                </td>
+                                <td>{item.customer_part_no || item.supplier_part_no || ''}</td>
+                                <td>{customer_description || ''}</td>
+                                <td>{item.cut_width}</td>
+                                <td>{use_length ? item.length : '-'}</td>
+                                <td>{item.quantity} {item.unit || ''}</td>
+                                <td>₹{pricePerUnit(effectiveItem).toFixed(2)}</td>
+                                <td>{item.tax_rate}%</td>
+                                <td><strong>₹{calculateTotal(effectiveItem).toFixed(2)}</strong></td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
 
-                    <div className="row mt-4 mobile-row">
-                      <div className="col-md-6 col-12 mb-3">
-                        <div className="card border-0 mobile-card p-3" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '6px' }}>
-                          <label className="form-label fw-bold mb-2">
-                            <i className="bi bi-truck me-2 text-primary"></i>Delivery Terms:
-                          </label>
-                          <textarea
-                            className="form-control"
-                            rows="3"
-                            value={deliveryTerms}
-                            onChange={(e) => setDeliveryTerms(e.target.value)}
-                            placeholder="Enter delivery terms (e.g. Within 7-10 business days / Ex-Factory)"
-                          />
+                    <div className="row mt-4 mobile-row align-items-start">
+                      <div className="col-md-7 col-12 mb-3">
+                        <div className="bank-details p-3 mobile-card" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '5px' }}>
+                          <div className="d-flex justify-content-between align-items-center mobile-stack gap-2">
+                            <div style={{ flex: 1 }} className="mobile-full-width">
+                              <h5 className="mb-2">Bank Details:</h5>
+                              <p className="mb-1 mobile-text-small"><strong>Account No:</strong> {bankDetails.accountNo}</p>
+                              <p className="mb-1 mobile-text-small"><strong>Account Title:</strong> {bankDetails.accountTitle}</p>
+                              <p className="mb-1 mobile-text-small"><strong>IFSC Code:</strong> {bankDetails.ifscCode}</p>
+                              <p className="mb-0 mobile-text-small"><strong>Bank:</strong> HDFC Bank</p>
+                            </div>
+                            <div className="text-center mobile-full-width">
+                              <h6 className="mb-1 fw-bold">QR Code:</h6>
+                              <img
+                                src={qrCodeImage}
+                                alt="QR Code"
+                                className="img-fluid"
+                                style={{ maxWidth: '100px', maxHeight: '100px', objectFit: 'contain' }}
+                                onError={(e) => {
+                                  e.target.style.display = 'none';
+                                }}
+                              />
+                            </div>
+                          </div>
                         </div>
                       </div>
-                      <div className="col-md-6 col-12 mb-3">
+                      <div className="col-md-5 col-12 mb-3">
                         <div className="card border-0 mobile-card">
                           <div className="card-body">
                             <h5 className="card-title">Total Summary</h5>
@@ -4903,43 +5247,30 @@ export default function QuotationModal() {
                       </div>
                     </div>
 
-                    <div className="bank-details mt-4 p-3" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '5px' }}>
-                      <div className="d-flex justify-content-between align-items-center mobile-stack">
-                        <div style={{ flex: 1 }} className="mobile-full-width">
-                          <h5 className="mb-2">Bank Details:</h5>
-                          <div className="row mobile-row">
-                            <div className="col-md-6">
-                              <p className="mb-1 mobile-text-small"><strong>Account No:</strong> {bankDetails.accountNo}</p>
-                              <p className="mb-1 mobile-text-small"><strong>Account Title:</strong> {bankDetails.accountTitle}</p>
-                            </div>
-                            <div className="col-md-6">
-                              <p className="mb-1 mobile-text-small"><strong>IFSC Code:</strong> {bankDetails.ifscCode}</p>
-                              <p className="mb-1 mobile-text-small"><strong>Bank:</strong> HDFC Bank</p>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="text-end mobile-full-width">
-                          <h5 className="mb-2">QR Code:</h5>
-                          <img
-                            src={qrCodeImage}
-                            alt="QR Code"
-                            className="img-fluid"
-                            style={{ maxWidth: '120px', maxHeight: '120px', objectFit: 'contain' }}
-                            onError={(e) => {
-                              e.target.style.display = 'none';
-                            }}
-                          />
-                        </div>
-                      </div>
+                    <div className="p-2 mb-2 rounded d-flex align-items-center gap-2" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6' }}>
+                      <label className="form-label fw-bold mb-0 text-nowrap mobile-text-small">
+                        <i className="bi bi-truck me-1 text-primary"></i>Delivery Terms:
+                      </label>
+                      <input
+                        type="text"
+                        className="form-control form-control-sm"
+                        value={deliveryTerms}
+                        onChange={(e) => setDeliveryTerms(e.target.value)}
+                        placeholder="Enter delivery terms (e.g. Within 7-10 business days / Ex-Factory)"
+                      />
                     </div>
 
-                    <div className="mt-3 p-2 bg-light rounded">
-                      <h5>Notes & Remarks:</h5>
-                      {quotationRemarks && (
-                        <p className="mb-1 mobile-text-small"><strong>Remarks:</strong> {quotationRemarks}</p>
-                      )}
-                      <p className="mb-0 mobile-text-small">Please process this quote as per the terms mentioned. All prices are in INR and inclusive of GST. Delivery within 7-10 business days.</p>
-                      <p className="mb-0 mt-2 mobile-text-small"><strong>Valid for 30 days from the date of issue.</strong></p>
+                    {quotationRemarks && (
+                      <div className="p-2 mb-2 rounded d-flex align-items-center gap-2" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6' }}>
+                        <strong className="text-nowrap mobile-text-small">
+                          <i className="bi bi-chat-left-text me-1 text-primary"></i>Remarks:
+                        </strong>
+                        <span className="mobile-text-small">{quotationRemarks}</span>
+                      </div>
+                    )}
+
+                    <div className="mt-2 p-2 bg-light rounded">
+                      <p className="mb-0 mobile-text-small">Please process this quote as per the terms mentioned. All prices are in INR and inclusive of GST. <strong>Valid for 30 days from the date of issue.</strong></p>
                     </div>
                   </div>
                 </div>
@@ -4988,20 +5319,22 @@ export default function QuotationModal() {
                           src={companyLogo}
                           alt="Company Logo"
                           className="img-fluid"
-                          style={{ maxWidth: '120px', maxHeight: '120px', objectFit: 'contain' }}
+                          style={{ maxWidth: '90px', maxHeight: '90px', objectFit: 'contain' }}
                           onError={(e) => {
                             e.target.style.display = 'none';
                           }}
                         />
                       </div>
-                      <div className="col-5">
-                        <h1 className="mb-1 mobile-text-small">{issuer.name}</h1>
-                        <p className="mb-1 mobile-text-small" style={{ whiteSpace: 'pre-line' }}>{issuer.address}</p>
-                        <p className="mb-1 mobile-text-small">Phone: {issuer.phone} | Website: {issuer.website}</p>
-                        <p className="mb-1 mobile-text-small">Email: {issuer.email}</p>
-                        <p className="mb-1 mobile-text-small">GSTIN: {issuer.gstin} | State: {issuer.stateCode}</p>
+                      <div className="col-6">
+                        <h2 className="mb-1 mobile-text-small">{issuer.name}</h2>
+                        <div style={{ fontSize: '0.84rem', lineHeight: '1.3' }}>
+                          <p className="mb-0 mobile-text-small">{issuer.address}</p>
+                          <p className="mb-0 mobile-text-small">Phone: {issuer.phone} | Website: {issuer.website}</p>
+                          <p className="mb-0 mobile-text-small">Email: {issuer.email}</p>
+                          <p className="mb-0 mobile-text-small">GSTIN: {issuer.gstin} | State: {issuer.stateCode}</p>
+                        </div>
                       </div>
-                      <div className="col-5 text-end">
+                      <div className="col-4 text-end">
                         <h2 className="text-info mb-2">QUOTATION</h2>
                         <p className="mb-1 mobile-text-small"><strong>Quote No:</strong> {selectedQuotation.quote_number || selectedQuotation.quoteNo}</p>
                         <p className="mb-1 mobile-text-small"><strong>Date:</strong> {selectedQuotation.date || selectedQuotation.date}</p>
@@ -5031,8 +5364,8 @@ export default function QuotationModal() {
                           CC: {selectedQuotation.cc_email || selectedQuotation.ccEmail} <span className="badge bg-secondary">CC</span>
                         </p>
                       )}
-                      {(selectedQuotation.payment_terms || selectedQuotation.paymentTerms || selectedQuotation.issuer_details?.payment_terms) && (
-                        <p className="mb-1 mobile-text-small"><strong>Payment Terms:</strong> {selectedQuotation.payment_terms || selectedQuotation.paymentTerms || selectedQuotation.issuer_details?.payment_terms}</p>
+                      {getQuotationPaymentTerms(selectedQuotation) && (
+                        <p className="mb-1 mobile-text-small"><strong>Payment Terms:</strong> {getQuotationPaymentTerms(selectedQuotation)}</p>
                       )}
                     </div>
                   </div>
@@ -5043,7 +5376,6 @@ export default function QuotationModal() {
                         <tr>
                           <th>#</th>
                           <th>Item Name</th>
-                          <th>Brand Code</th>
                           <th>Width (mm)</th>
                           <th>Length (M)</th>
                           <th>Part No</th>
@@ -5056,30 +5388,10 @@ export default function QuotationModal() {
                       </thead>
                       <tbody>
                         {(selectedQuotation.items || []).map((item, index) => {
-                          let brand_code = "";
-                          let customer_description = "";
-                          let display_description = item.description || "";
+                          const { brand_code, use_length } = parseItemDescriptionTags(item);
+                          const effectiveItem = { ...item, use_length };
 
-                          if (display_description) {
-                            try {
-                              if (display_description.includes('[BRAND_CODE:') && display_description.includes('[CUSTOMER_DESC:')) {
-                                const brandCodeMatch = display_description.match(/\[BRAND_CODE:(.*?)\]/);
-                                const customerDescMatch = display_description.match(/\[CUSTOMER_DESC:(.*?)\]/);
-
-                                if (brandCodeMatch) brand_code = brandCodeMatch[1];
-                                if (customerDescMatch) customer_description = customerDescMatch[1];
-
-                                display_description = display_description
-                                  .replace(/\[BRAND_CODE:.*?\]/, '')
-                                  .replace(/\[CUSTOMER_DESC:.*?\]/, '')
-                                  .trim();
-                              }
-                            } catch (e) {
-                              console.error("Error parsing description:", e);
-                            }
-                          }
-
-                          const itemPricePerUnit = pricePerUnit(item);
+                          const itemPricePerUnit = pricePerUnit(effectiveItem);
                           const profitPercentage = item.profit_percentage || 20;
                           const totalWithProfit = itemPricePerUnit + (itemPricePerUnit * (profitPercentage / 100));
                           const amountBeforeDiscount = totalWithProfit * (item.quantity || 1);
@@ -5101,10 +5413,12 @@ export default function QuotationModal() {
                           return (
                             <tr key={index}>
                               <td>{index + 1}</td>
-                              <td><strong className="mobile-text-small">{item.item_name}</strong></td>
-                              <td>{brand_code || item.brand_code || ''}</td>
+                              <td>
+                                <div className="fw-bold mobile-text-small">{item.item_name}</div>
+                                {brand_code && <div className="text-muted small">Code: {brand_code}</div>}
+                              </td>
                               <td>{item.cut_width || ''}</td>
-                              <td>{item.length || ''}</td>
+                              <td>{use_length ? (item.length || '') : '-'}</td>
                               <td>{item.supplier_part_no}</td>
                               <td>{item.quantity}</td>
                               <td>₹{itemPricePerUnit.toFixed(2)}</td>
@@ -5122,18 +5436,33 @@ export default function QuotationModal() {
                     </table>
                   </div>
 
-                  <div className="row mt-4 mobile-row">
-                    <div className="col-md-6 col-12 mb-3">
-                      <div className="card border-0 mobile-card p-3" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '6px' }}>
-                        <h6 className="fw-bold mb-2">
-                          <i className="bi bi-truck me-2 text-primary"></i>Delivery Terms:
-                        </h6>
-                        <p className="mb-0 mobile-text-small">
-                          {selectedQuotation.delivery_terms || selectedQuotation.deliveryTerms || selectedQuotation.issuer_details?.delivery_terms || "Within 7-10 business days"}
-                        </p>
+                  <div className="row mt-4 mobile-row align-items-start">
+                    <div className="col-md-7 col-12 mb-3">
+                      <div className="bank-details p-3 mobile-card" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '5px' }}>
+                        <div className="d-flex justify-content-between align-items-center mobile-stack gap-2">
+                          <div style={{ flex: 1 }} className="mobile-full-width">
+                            <h5 className="mb-2">Bank Details:</h5>
+                            <p className="mb-1 mobile-text-small"><strong>Account No:</strong> {bankDetails.accountNo}</p>
+                            <p className="mb-1 mobile-text-small"><strong>Account Title:</strong> {bankDetails.accountTitle}</p>
+                            <p className="mb-1 mobile-text-small"><strong>IFSC Code:</strong> {bankDetails.ifscCode}</p>
+                            <p className="mb-0 mobile-text-small"><strong>Bank:</strong> HDFC Bank</p>
+                          </div>
+                          <div className="text-center mobile-full-width">
+                            <h6 className="mb-1 fw-bold">QR Code:</h6>
+                            <img
+                              src={qrCodeImage}
+                              alt="QR Code"
+                              className="img-fluid"
+                              style={{ maxWidth: '100px', maxHeight: '100px', objectFit: 'contain' }}
+                              onError={(e) => {
+                                e.target.style.display = 'none';
+                              }}
+                            />
+                          </div>
+                        </div>
                       </div>
                     </div>
-                    <div className="col-md-6 col-12 mb-3">
+                    <div className="col-md-5 col-12 mb-3">
                       <div className="card border-0 mobile-card">
                         <div className="card-body">
                           <h5 className="card-title">Total Summary</h5>
@@ -5168,45 +5497,27 @@ export default function QuotationModal() {
                     </div>
                   </div>
 
-                  <div className="bank-details mt-4 p-3" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '5px' }}>
-                    <div className="d-flex justify-content-between align-items-center mobile-stack">
-                      <div style={{ flex: 1 }} className="mobile-full-width">
-                        <h5 className="mb-2">Bank Details:</h5>
-                        <div className="row mobile-row">
-                          <div className="col-md-6">
-                            <p className="mb-1 mobile-text-small"><strong>Account No:</strong> {bankDetails.accountNo}</p>
-                            <p className="mb-1 mobile-text-small"><strong>Account Title:</strong> {bankDetails.accountTitle}</p>
-                          </div>
-                          <div className="col-md-6">
-                            <p className="mb-1 mobile-text-small"><strong>IFSC Code:</strong> {bankDetails.ifscCode}</p>
-                            <p className="mb-1 mobile-text-small"><strong>Bank:</strong> HDFC Bank</p>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="text-end mobile-full-width">
-                        <h5 className="mb-2">QR Code:</h5>
-                        <img
-                          src={qrCodeImage}
-                          alt="QR Code"
-                          className="img-fluid"
-                          style={{ maxWidth: '120px', maxHeight: '120px', objectFit: 'contain' }}
-                          onError={(e) => {
-                            e.target.style.display = 'none';
-                          }}
-                        />
-                      </div>
-                    </div>
+                  <div className="p-2 mb-2 rounded d-flex align-items-center gap-2" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6' }}>
+                    <strong className="text-nowrap mobile-text-small">
+                      <i className="bi bi-truck me-1 text-primary"></i>Delivery Terms:
+                    </strong>
+                    <span className="mobile-text-small">
+                      {getQuotationDeliveryTerms(selectedQuotation) || "Within 7-10 business days"}
+                    </span>
                   </div>
 
-                  {(selectedQuotation.remarks || selectedQuotation.notes_remarks || selectedQuotation.notes) && (
-                    <div className="mt-3 p-2 bg-light rounded">
-                      <h5>Notes & Remarks:</h5>
-                      {(selectedQuotation.remarks || selectedQuotation.notes_remarks) && (
-                        <p className="mb-1 mobile-text-small"><strong>Remarks:</strong> {selectedQuotation.remarks || selectedQuotation.notes_remarks}</p>
-                      )}
-                      {selectedQuotation.notes && (
-                        <p className="mb-0 mobile-text-small">{selectedQuotation.notes}</p>
-                      )}
+                  {getQuotationRemarks(selectedQuotation) && (
+                    <div className="p-2 mb-2 rounded d-flex align-items-center gap-2" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6' }}>
+                      <strong className="text-nowrap mobile-text-small">
+                        <i className="bi bi-chat-left-text me-1 text-primary"></i>Remarks:
+                      </strong>
+                      <span className="mobile-text-small">{getQuotationRemarks(selectedQuotation)}</span>
+                    </div>
+                  )}
+
+                  {(getCleanNotes(selectedQuotation.notes) || selectedQuotation.notes) && (
+                    <div className="mt-2 p-2 bg-light rounded">
+                      <p className="mb-0 mobile-text-small">{getCleanNotes(selectedQuotation.notes) || "Please process this quote as per the terms mentioned. All prices are in INR and inclusive of GST."} <strong>Valid for 30 days from the date of issue.</strong></p>
                     </div>
                   )}
                 </div>

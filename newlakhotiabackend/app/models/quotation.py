@@ -76,6 +76,7 @@ class Quotation(db.Model):
 
     # Convert to dict
     def to_dict(self):
+        issuer = self.issuer_details or {}
         return {
             'id': self.id,
             'quote_number': self.quote_number,
@@ -85,10 +86,15 @@ class Quotation(db.Model):
             'company_name': self.company_name,
             'company_address': self.company_address,
             'company_gstin': self.company_gstin,
+            'company_pincode': issuer.get('company_pincode', ''),
             'contact_person': self.contact_person,
             'contact_mobile': self.contact_mobile,
             'contact_email': self.contact_email,
-            'issuer_details': self.issuer_details or {},
+            'cc_email': issuer.get('cc_email', ''),
+            'issuer_details': issuer,
+            'payment_terms': issuer.get('payment_terms', ''),
+            'delivery_terms': issuer.get('delivery_terms', ''),
+            'remarks': issuer.get('remarks', ''),
             'subtotal': float(self.subtotal) if self.subtotal is not None else 0,
             'total_discount': float(self.total_discount) if self.total_discount is not None else 0,
             'total_packing': float(self.total_packing) if getattr(self, 'total_packing', None) is not None else 0,
