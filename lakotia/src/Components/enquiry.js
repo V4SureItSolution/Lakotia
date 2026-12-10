@@ -1020,164 +1020,162 @@ export default function EnquiryModal() {
     const items = enquiry.items || [];
     const companyPincode = enquiry.company_pincode || extractPincode(enquiry.company_address || "");
 
+    const totalQty = items.reduce((sum, item) => sum + (parseFloat(item.quantity) || 0), 0).toFixed(2);
+    const totalCount = items.reduce((sum, item) => {
+      const w = parseFloat(item.cut_width) || 0;
+      const l = parseFloat(item.length) || 0;
+      const q = parseFloat(item.quantity) || 0;
+      return sum + Math.round(w * l * q);
+    }, 0);
+    const statusColor = enquiry.status === 'converted' ? '#198754' : enquiry.status === 'lost' ? '#dc3545' : '#6c757d';
+
     printWindow.document.write(`
       <!DOCTYPE html>
       <html>
       <head>
         <title>Enquiry - ${enquiry.enquiry_number || ''}</title>
-        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
         <style>
-          @media print {
-            body { padding: 10px; }
-            .no-print { display: none; }
-            .table { font-size: 11px; }
-            .summary-table { font-size: 11px; }
-          }
-          .invoice-header { border-bottom: 2px solid #333; padding-bottom: 15px; margin-bottom: 20px; }
-          .total-row { font-weight: bold; }
-          .table th { background-color: #f8f9fa; font-size: 11px; padding: 5px 8px; }
-          .table td { padding: 5px 8px; font-size: 11px; }
-          .text-primary { color: #0d6efd !important; }
-          .text-danger { color: #dc3545 !important; }
-          .text-success { color: #198754 !important; }
-          .summary-table th, .summary-table td { padding: 3px 5px; }
-          h1 { font-size: 24px; }
-          h2 { font-size: 20px; }
-          h5 { font-size: 14px; }
-          p { font-size: 12px; margin-bottom: 3px; }
-          .container { max-width: 100%; }
-          .company-logo { max-width: 120px; max-height: 120px; object-fit: contain; }
-          .pincode-badge { background-color: #e9ecef; padding: 2px 6px; border-radius: 4px; font-size: 10px; }
-          .status-badge { padding: 2px 8px; border-radius: 12px; font-size: 10px; }
+          @page { size: A4 landscape; margin: 12mm 10mm; }
+          * { box-sizing: border-box; }
+          body { font-family: Arial, sans-serif; font-size: 11px; color: #212529; margin: 0; padding: 0; }
+          .no-print { display: block; }
+          @media print { .no-print { display: none !important; } }
+
+          /* Header */
+          .header { display: flex; align-items: flex-start; justify-content: space-between; border-bottom: 2px solid #333; padding-bottom: 10px; margin-bottom: 12px; }
+          .header-left { display: flex; align-items: center; gap: 12px; flex: 1; }
+          .header-logo { width: 80px; height: 80px; object-fit: contain; flex-shrink: 0; }
+          .header-issuer h1 { font-size: 20px; margin: 0 0 3px; }
+          .header-issuer p { margin: 1px 0; font-size: 10px; color: #444; }
+          .header-right { text-align: right; flex-shrink: 0; min-width: 180px; }
+          .header-right h2 { font-size: 22px; color: #0d6efd; margin: 0 0 6px; }
+          .header-right p { margin: 2px 0; font-size: 10px; }
+          .status-pill { display: inline-block; padding: 2px 10px; border-radius: 10px; font-size: 10px; color: #fff; background: ${statusColor}; }
+
+          /* Party details */
+          .party-row { display: flex; gap: 16px; margin-bottom: 12px; }
+          .party-box { flex: 1; border: 1px solid #dee2e6; border-radius: 4px; padding: 8px 10px; }
+          .party-box h5 { font-size: 12px; font-weight: 700; margin: 0 0 5px; border-bottom: 1px solid #dee2e6; padding-bottom: 4px; }
+          .party-box p { margin: 2px 0; font-size: 10px; }
+
+          /* Items table */
+          table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+          th { background: #f1f3f5; font-size: 10px; font-weight: 700; padding: 5px 6px; border: 1px solid #ced4da; text-align: center; white-space: nowrap; }
+          td { font-size: 10px; padding: 4px 6px; border: 1px solid #ced4da; vertical-align: top; word-break: break-word; }
+          td.num { text-align: center; white-space: nowrap; }
+          td.item-name { font-weight: 700; }
+          tr:nth-child(even) td { background: #f8f9fa; }
+
+          /* Summary */
+          .summary { display: flex; justify-content: flex-end; }
+          .summary-box { border: 1px solid #dee2e6; border-radius: 4px; padding: 8px 14px; min-width: 220px; }
+          .summary-box h5 { font-size: 12px; font-weight: 700; margin: 0 0 6px; }
+          .summary-row { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; }
+          .summary-row strong { font-weight: 700; }
+
+          /* Print/Close buttons */
+          .btn-bar { text-align: center; margin-top: 16px; }
+          .btn-bar button { padding: 6px 18px; margin: 0 4px; font-size: 12px; border: none; border-radius: 4px; cursor: pointer; }
+          .btn-print { background: #0d6efd; color: #fff; }
+          .btn-close-win { background: #6c757d; color: #fff; }
         </style>
       </head>
       <body>
-        <div class="container mt-3">
-          <div class="invoice-header">
-            <div class="row">
-              <div class="col-2">
-                <img src="${companyLogo}" alt="Company Logo" class="company-logo">
-              </div>
-              <div class="col-5">
-                <h1 class="mb-1">${issuer.name}</h1>
-                <p class="mb-1">${issuer.address}</p>
-                <p class="mb-1">Phone: ${issuer.phone} | Email: ${issuer.email}</p>
-                <p class="mb-1">GSTIN: ${issuer.gstin} | State: ${issuer.stateCode}</p>
-              </div>
-              <div class="col-5 text-end">
-                <h2 class="text-primary mb-2">ENQUIRY</h2>
-                ${enquiry.enquiry_number ? `<p class="mb-1"><strong>Enquiry No:</strong> ${enquiry.enquiry_number}</p>` : ''}
-                <p class="mb-1"><strong>Date:</strong> ${enquiry.date || 'N/A'}</p>
-                <p class="mb-1"><strong>Time:</strong> ${enquiry.time || 'N/A'}</p>
-                <p class="mb-0">
-                  <span class="status-badge ${enquiry.status === 'draft' ? 'bg-secondary' :
-        enquiry.status === 'converted' ? 'bg-success' :
-          enquiry.status === 'lost' ? 'bg-danger' : 'bg-secondary'}">
-                    ${enquiry.status || 'draft'}
-                  </span>
-                </p>
-              </div>
+        <!-- Header -->
+        <div class="header">
+          <div class="header-left">
+            <img src="${companyLogo}" alt="Logo" class="header-logo" onerror="this.style.display='none'">
+            <div class="header-issuer">
+              <h1>${issuer.name}</h1>
+              <p>${issuer.address}</p>
+              <p>Phone: ${issuer.phone} &nbsp;|&nbsp; Email: ${issuer.email}</p>
+              <p>GSTIN: ${issuer.gstin} &nbsp;|&nbsp; State: ${issuer.stateCode}</p>
             </div>
           </div>
-          
-          <div class="row mb-3">
-            <div class="col-6">
-              <h5>Company Details:</h5>
-              <p class="mb-1"><strong>${enquiry.company_name || enquiry.billTo || 'N/A'}</strong></p>
-              <p class="mb-1">${enquiry.company_address || ''}</p>
-              ${companyPincode ? `<p class="mb-1">Pincode: <span class="pincode-badge">${companyPincode}</span></p>` : ''}
-              <p class="mb-1">GSTIN: ${enquiry.company_gstin || ''}</p>
-            </div>
-            <div class="col-6">
-              <h5>Contact Details:</h5>
-              <p class="mb-1"><strong>${enquiry.contact_person || enquiry.contactPerson || 'N/A'}</strong></p>
-              <p class="mb-1">Phone: ${enquiry.contact_mobile || enquiry.contactMob || ''}</p>
-              <p class="mb-1">Email: ${enquiry.contact_email || enquiry.contactEmail || ''}</p>
-            </div>
-          </div>
-          
-          <div class="table-responsive">
-            <table class="table table-bordered table-sm">
-              <thead class="table-light">
-                <tr>
-                  <th>#</th>
-                  <th>Item Name</th>
-                  <th>Brand</th>
-                  <th>Brand Code</th>
-                  <th>Cut Width (mm)</th>
-                  <th>Cut Length (M)</th>
-                  <th>Quantity</th>
-                  <th>Customer Part No</th>
-                  <th>Customer Description</th>
-                  <th>Customer Requirements</th>
-                  <th>Count (L×W×Q)</th>
-                  <th>UoM</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${items.map((item, index) => {
-            const width = parseFloat(item.cut_width) || 0;
-            const length = parseFloat(item.length) || 0;
-            const quantity = parseFloat(item.quantity) || 0;
-            const count = Math.round(width * length * quantity);
-
-            return `
-                    <tr>
-                      <td>${index + 1}</td>
-                      <td><strong>${item.item_name || 'N/A'}</strong></td>
-                      <td>${item.brand || ''}</td>
-                      <td>${item.brand_code || ''}</td>
-                      <td>${width}</td>
-                      <td>${length}</td>
-                      <td>${quantity}</td>
-                      <td>${item.supplier_part_no || ''}</td>
-                      <td>${item.customer_description || ''}</td>
-                      <td>${item.customer_requirements || ''}</td>
-                      <td><strong>${count}</strong></td>
-                      <td>${item.unit || 'pcs'}</td>
-                    </tr>
-                  `;
-          }).join('')}
-              </tbody>
-            </table>
-          </div>
-          
-          <div class="row mt-3">
-            <div class="col-8">
-              <div class="card border-0">
-                <div class="card-body p-2">
-                  <h5 class="card-title">Summary</h5>
-                  <div class="row">
-                    <div class="col-6">
-                      <p class="mb-1"><strong>Total Items:</strong> ${items.length}</p>
-                      <p class="mb-1"><strong>Total Quantity:</strong> ${items.reduce((sum, item) => sum + (parseFloat(item.quantity) || 0), 0).toFixed(2)}</p>
-                    </div>
-                    <div class="col-6">
-                      <p class="mb-1"><strong>Total Count:</strong> ${items.reduce((sum, item) => {
-            const width = parseFloat(item.cut_width) || 0;
-            const length = parseFloat(item.length) || 0;
-            const quantity = parseFloat(item.quantity) || 0;
-            return sum + Math.round(width * length * quantity);
-          }, 0)}</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          
-          <div class="no-print mt-3 text-center">
-            <button onclick="window.print()" class="btn btn-primary btn-sm me-2">
-              <i class="bi bi-printer me-1"></i>Print
-            </button>
-            <button onclick="window.close()" class="btn btn-secondary btn-sm">
-              <i class="bi bi-x-circle me-1"></i>Close
-            </button>
+          <div class="header-right">
+            <h2>ENQUIRY</h2>
+            ${enquiry.enquiry_number ? `<p><strong>Enquiry No:</strong> ${enquiry.enquiry_number}</p>` : ''}
+            <p><strong>Date:</strong> ${enquiry.date || 'N/A'}</p>
+            <p><strong>Time:</strong> ${enquiry.time || 'N/A'}</p>
+            <p style="margin-top:4px"><span class="status-pill">${enquiry.status || 'draft'}</span></p>
           </div>
         </div>
-        
-        <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+
+        <!-- Party Details -->
+        <div class="party-row">
+          <div class="party-box">
+            <h5>Company Details</h5>
+            <p><strong>${enquiry.company_name || enquiry.billTo || 'N/A'}</strong></p>
+            <p>${enquiry.company_address || ''}</p>
+            ${companyPincode ? `<p>Pincode: <strong>${companyPincode}</strong></p>` : ''}
+            ${enquiry.company_gstin ? `<p>GSTIN: ${enquiry.company_gstin}</p>` : ''}
+          </div>
+          <div class="party-box">
+            <h5>Contact Details</h5>
+            <p><strong>${enquiry.contact_person || enquiry.contactPerson || 'N/A'}</strong></p>
+            <p>Phone: ${enquiry.contact_mobile || enquiry.contactMob || ''}</p>
+            <p>Email: ${enquiry.contact_email || enquiry.contactEmail || ''}</p>
+          </div>
+        </div>
+
+        <!-- Items Table -->
+        <table>
+          <thead>
+            <tr>
+              <th style="width:28px">#</th>
+              <th>Item Name</th>
+              <th>Brand</th>
+              <th>Brand Code</th>
+              <th style="width:70px">Cut Width (mm)</th>
+              <th style="width:70px">Cut Length (M)</th>
+              <th style="width:55px">Qty</th>
+              <th>Cust. Part No</th>
+              <th>Cust. Description</th>
+              <th>Cust. Requirements</th>
+              <th style="width:70px">Count (L×W×Q)</th>
+              <th style="width:40px">UoM</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items.map((item, index) => {
+              const w = parseFloat(item.cut_width) || 0;
+              const l = parseFloat(item.length) || 0;
+              const q = parseFloat(item.quantity) || 0;
+              const cnt = Math.round(w * l * q);
+              return `
+              <tr>
+                <td class="num">${index + 1}</td>
+                <td class="item-name">${item.item_name || 'N/A'}</td>
+                <td>${item.brand || ''}</td>
+                <td>${item.brand_code || ''}</td>
+                <td class="num">${w}</td>
+                <td class="num">${l}</td>
+                <td class="num">${q}</td>
+                <td>${item.supplier_part_no || ''}</td>
+                <td>${item.customer_description || ''}</td>
+                <td>${item.customer_requirements || ''}</td>
+                <td class="num"><strong>${cnt}</strong><br><span style="font-size:9px;color:#666">${w}×${l}×${q}</span></td>
+                <td class="num">${item.unit || 'pcs'}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+
+        <!-- Summary -->
+        <div class="summary">
+          <div class="summary-box">
+            <h5>Summary</h5>
+            <div class="summary-row"><span>Total Items:</span><strong>${items.length}</strong></div>
+            <div class="summary-row"><span>Total Quantity:</span><strong>${totalQty}</strong></div>
+            <div class="summary-row"><span>Total Count:</span><strong>${totalCount}</strong></div>
+          </div>
+        </div>
+
+        <!-- Buttons (hidden on print) -->
+        <div class="btn-bar no-print">
+          <button class="btn-print" onclick="window.print()">&#128438; Print</button>
+          <button class="btn-close-win" onclick="window.close()">&#10005; Close</button>
+        </div>
       </body>
       </html>
     `);

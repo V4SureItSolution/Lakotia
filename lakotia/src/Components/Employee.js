@@ -639,8 +639,7 @@ const EmployeePage = () => {
         "S.No": index + 1,
         "Employee ID": emp.id || "-",
         "Employee Name": emp.name || "N/A",
-        "Department": emp.department || "N/A",
-        "Designation": emp.designation || "N/A",
+        "Aadhaar Number": emp.aadhar || "N/A",
         "Email": emp.email || "N/A",
         "Mobile": emp.mobile || "N/A",
         "ESI/PF Status": emp.esiPfStatus || "N/A",
@@ -655,8 +654,7 @@ const EmployeePage = () => {
         { wch: 6 },  // S.No
         { wch: 12 }, // Employee ID
         { wch: 22 }, // Name
-        { wch: 18 }, // Department
-        { wch: 18 }, // Designation
+        { wch: 16 }, // Aadhaar Number
         { wch: 28 }, // Email
         { wch: 15 }, // Mobile
         { wch: 14 }, // ESI/PF Status

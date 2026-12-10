@@ -532,7 +532,10 @@ const PurchaseOrderPage = () => {
   // Calculate total amount
   const calculateTotal = useCallback(() => {
     return tempItems.reduce((total, item) => {
-      return total + (parseFloat(item.total_price) || 0);
+      const itemTotal = item.total_price !== undefined && item.total_price !== null
+        ? parseFloat(item.total_price)
+        : (parseFloat(item.quantity) || 0) * (parseFloat(item.buy_price) || 0);
+      return total + (isNaN(itemTotal) ? 0 : itemTotal);
     }, 0);
   }, [tempItems]);
 
@@ -692,8 +695,9 @@ const PurchaseOrderPage = () => {
       mrp: "",
     });
 
-    const itemsWithIds = po.items?.map(item => ({
+    const itemsWithIds = po.items?.map(({ delivered_quantity, remaining_quantity, original_quantity, ...item }) => ({
       ...item,
+      total_price: item.total_price ?? ((parseFloat(item.quantity) || 0) * (parseFloat(item.buy_price) || 0)),
       id: Date.now() + Math.random(),
     })) || [];
     
@@ -974,6 +978,15 @@ const PurchaseOrderPage = () => {
                               >
                                 <FaEye />
                               </button>
+                              {po.status === 'pending' && (
+                                <button
+                                  className="btn btn-outline-warning"
+                                  onClick={() => handleEdit(po)}
+                                  title="Edit"
+                                >
+                                  <FaEdit />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1616,20 +1629,12 @@ const PurchaseOrderPage = () => {
                               <th>Size (L×W)</th>
                               <th>Unit</th>
                               <th>Ordered Qty</th>
-                              <th>Received Qty</th>
-                              <th>Pending Qty</th>
                               <th>NBP</th>
-                              <th>Count</th>
-                              <th>Buy Price</th>
                               <th>Total</th>
                             </tr>
                           </thead>
                           <tbody>
                             {viewData.items?.map((item, index) => {
-                              const count = calculateCount(item.length, item.width, item.quantity);
-                              const receivedQty = parseFloat(item.delivered_quantity || 0);
-                              const pendingQty = parseFloat(item.remaining_quantity || (item.quantity - receivedQty));
-                              
                               return (
                                 <tr key={index} className={getItemRowClass(index)}>
                                   <td>{index + 1}</td>
@@ -1652,23 +1657,9 @@ const PurchaseOrderPage = () => {
                                   </td>
                                   <td>{item.unit}</td>
                                   <td className="fw-bold">{item.quantity}</td>
-                                  <td className="text-success fw-bold">{receivedQty}</td>
-                                  <td className="text-warning fw-bold">{pendingQty}</td>
                                   <td>
                                     <FaRupeeSign className="me-1" />
                                     {parseFloat(item.mrp || item.buy_price).toFixed(2)}
-                                  </td>
-                                  <td className="fw-bold text-primary">
-                                    {count > 0 ? (
-                                      <>
-                                        <FaCalculator className="me-1" />
-                                        {count}
-                                      </>
-                                    ) : '-'}
-                                  </td>
-                                  <td>
-                                    <FaRupeeSign className="me-1" />
-                                    {parseFloat(item.buy_price).toFixed(2)}
                                   </td>
                                   <td className="fw-bold text-success">
                                     <FaRupeeSign className="me-1" />
@@ -1680,8 +1671,8 @@ const PurchaseOrderPage = () => {
                           </tbody>
                           <tfoot className="table-secondary">
                             <tr>
-                              <td colSpan="13" className="text-end fw-bold">Total Amount:</td>
-                              <td colSpan="2" className="fw-bold text-success">
+                              <td colSpan="10" className="text-end fw-bold">Total Amount:</td>
+                              <td className="fw-bold text-success">
                                 <FaRupeeSign className="me-1" />
                                 {parseFloat(viewData.total_amount || 0).toLocaleString('en-IN', {
                                   minimumFractionDigits: 2,
