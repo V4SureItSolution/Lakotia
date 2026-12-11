@@ -714,7 +714,7 @@ export default function QuotationModal() {
     try {
       setLoadingLastSold(true);
       const res = await axios.get(`${API_BASE}/stock_sold/customer-history`, {
-        params: { customer_name: queryName, limit: 15 }
+        params: { customer_name: queryName, limit: 50 }
       });
       if (res.data?.success && Array.isArray(res.data.data)) {
         setCustomerLastSoldItems(res.data.data);
@@ -746,10 +746,8 @@ export default function QuotationModal() {
   useEffect(() => {
     if (showItemsModal || showEditModal || showItemPopup) {
       fetchStockItems();
-      const customerQuery = (billTo || contactPerson || "").trim();
-      if (customerQuery) {
-        fetchCustomerLastSoldItems(customerQuery);
-      }
+      // ✅ Do NOT auto-fetch last sold items on modal open
+      // Only fetch when user selects a company AND starts typing an item
     }
   }, [showItemsModal, showEditModal, showItemPopup, billTo, contactPerson]);
 
@@ -990,9 +988,62 @@ export default function QuotationModal() {
     }));
   }
 
-  function addItemViaPopup() {
-    setShowItemPopup(true);
-  }
+  const handleItemSearchChange = (value) => {
+    setItemSearchTerm(value);
+    setSelectedStockItem(null);
+    setShowResults(value.trim().length > 0);
+
+    if (value.trim().length > 0) {
+      const q = value.toLowerCase();
+
+      // Filter in-stock items matching the typed text
+      const stockResults = allStockBatches.filter(s =>
+        (s["Item Name"] || "").toLowerCase().includes(q) ||
+        (s["Brand Code"] || "").toLowerCase().includes(q) ||
+        (s["Batch Code"] || "").toLowerCase().includes(q) ||
+        (s["Brand Description"] || "").toLowerCase().includes(q)
+      ).slice(0, 30);
+
+      // Prepend matching sold-out items from customer history at the top
+      const soldOutMatches = customerLastSoldItems
+        .filter(sold =>
+          (sold.item_name || "").toLowerCase().includes(q) ||
+          (sold.brand_code || "").toLowerCase().includes(q) ||
+          (sold.batch_no || "").toLowerCase().includes(q)
+        )
+        .map(sold => ({
+          "Item Name": sold.item_name || "",
+          "Brand Code": sold.brand_code || "",
+          "Batch Code": sold.batch_no || "",
+          "Brand Description": "",
+          "Brand": "",
+          "MRP": sold.mrp || sold.price_per_unit || 0,
+          "Buy Price": 0,
+          "Qty": 0,
+          "Unit": sold.unit || "pcs",
+          "Width": sold.cut_width || sold.width || "",
+          "Length": sold.length || "",
+          _isSoldOut: true,
+          _soldDate: sold.sold_date || "",
+        }));
+
+      // Deduplicate: skip sold-out entries already present in stockResults
+      const stockItemNames = new Set(stockResults.map(s => (s["Item Name"] || "").toLowerCase()));
+      const uniqueSoldOut = soldOutMatches.filter(
+        s => !stockItemNames.has((s["Item Name"] || "").toLowerCase())
+      );
+
+      setSearchResults([...uniqueSoldOut, ...stockResults]);
+
+      const customerQuery = (billTo || contactPerson || "").trim();
+      if (customerQuery) {
+        fetchCustomerLastSoldItems(customerQuery);
+      }
+    } else {
+      setSearchResults([]);
+      setCustomerLastSoldItems([]);
+    }
+  };
 
   function handlePickLastSoldItem(soldItem) {
     const matchName = (soldItem.item_name || "").trim().toLowerCase();
@@ -1045,24 +1096,74 @@ export default function QuotationModal() {
     const customerLabel = (billTo || contactPerson || "").trim();
     if (!customerLabel) return null;
 
+    let relevantSoldItems = [];
+    if (inPopup) {
+      const searchQ = (itemSearchTerm || "").trim().toLowerCase();
+      const selName = (selectedStockItem?.["Item Name"] || "").trim().toLowerCase();
+      const selCode = (selectedStockItem?.["Brand Code"] || "").trim().toLowerCase();
+
+      // ✅ Do NOT show anything until user has typed at least 1 character
+      if (!searchQ && !selName && !selCode) {
+        return null;
+      }
+
+      relevantSoldItems = customerLastSoldItems.filter((sold) => {
+        const sName = (sold.item_name || "").trim().toLowerCase();
+        const sCode = (sold.brand_code || "").trim().toLowerCase();
+        const sBatch = (sold.batch_no || "").trim().toLowerCase();
+
+        if (selectedStockItem) {
+          const nameMatch = selName && sName && (sName === selName || sName.includes(selName) || selName.includes(sName));
+          const codeMatch = selCode && sCode && sCode === selCode;
+          return nameMatch || codeMatch;
+        }
+
+        // ✅ Only match items that contain the typed letters — no unrelated items
+        if (!searchQ) return false;
+        return (
+          sName.includes(searchQ) ||
+          sCode.includes(searchQ) ||
+          sBatch.includes(searchQ)
+        );
+      });
+
+      // ✅ If no matching sold items found for the typed query, return null
+      if (relevantSoldItems.length === 0) return null;
+
+    } else {
+      if (!items || items.length === 0) return null;
+      relevantSoldItems = customerLastSoldItems.filter((sold) => {
+        const sName = (sold.item_name || "").trim().toLowerCase();
+        const sCode = (sold.brand_code || "").trim().toLowerCase();
+        return items.some((it) => {
+          const itName = (it.item_name || "").trim().toLowerCase();
+          const itCode = (it.brand_code || "").trim().toLowerCase();
+          const nameMatch = itName && sName && (sName === itName || sName.includes(itName) || itName.includes(sName));
+          const codeMatch = itCode && sCode && sCode === itCode;
+          return nameMatch || codeMatch;
+        });
+      });
+      if (relevantSoldItems.length === 0 && !loadingLastSold) return null;
+    }
+
     return (
       <div className={`card ${inPopup ? "mb-3" : "mb-4"} border-info shadow-sm mobile-card`}>
         <div className="card-header bg-info bg-opacity-10 d-flex justify-content-between align-items-center py-2">
           <h6 className="mb-0 text-dark">
             <i className="bi bi-clock-history me-2 text-info"></i>
-            Last Sold Items for <strong>{customerLabel}</strong>
+            Last Sold Details for <strong>{customerLabel}</strong>
           </h6>
           <div className="d-flex align-items-center gap-2">
             {loadingLastSold && <span className="spinner-border spinner-border-sm text-info" role="status"></span>}
             <span className="badge bg-info text-dark">
-              {customerLastSoldItems.length} record{customerLastSoldItems.length === 1 ? "" : "s"}
+              {relevantSoldItems.length} record{relevantSoldItems.length === 1 ? "" : "s"}
             </span>
           </div>
         </div>
         <div className="card-body p-0">
-          {customerLastSoldItems.length === 0 ? (
+          {relevantSoldItems.length === 0 ? (
             <div className="p-3 text-center text-muted small">
-              {loadingLastSold ? "Loading customer purchase history..." : `No previous sold items found for "${customerLabel}".`}
+              {loadingLastSold ? "Loading customer purchase history..." : `No previous sold records found for this item.`}
             </div>
           ) : (
             <div className="table-responsive" style={{ maxHeight: inPopup ? "180px" : "210px", overflowY: "auto" }}>
@@ -1080,7 +1181,7 @@ export default function QuotationModal() {
                   </tr>
                 </thead>
                 <tbody>
-                  {customerLastSoldItems.map((sold, idx) => (
+                  {relevantSoldItems.map((sold, idx) => (
                     <tr key={`${sold.source}-${sold.id}-${idx}`}>
                       <td className="small text-nowrap">{sold.sold_date || "-"}</td>
                       <td className="fw-semibold small">{sold.item_name}</td>
@@ -1593,7 +1694,7 @@ export default function QuotationModal() {
       setQuoteNo(quotation.quote_number || quotation.quoteNo || "");
       setQuotationPacking((quotation.total_packing || quotation.totals?.totalPacking || 0).toString());
       setQuotationFreight((quotation.total_freight || quotation.totals?.totalFreight || 0).toString());
-      setQuotationGstRate((quotation.items?.[0]?.tax_rate || quotation.tax_rate || 18).toString());
+      setQuotationGstRate((quotation.items?.[0]?.tax_rate ?? quotation.tax_rate ?? 18).toString());
       setQuotationRemarks(getQuotationRemarks(quotation));
       setItems((quotation.items || []).map(item => {
         const { brand_code, customer_description, use_length, description } = parseItemDescriptionTags(item);
@@ -3360,8 +3461,8 @@ export default function QuotationModal() {
                             <tr>
                               <th width="40">#</th>
                               <th>Item Name</th>
-                              <th width="110">Cust Part No</th>
-                              <th width="130">Cust Desc</th>
+                              <th width="80" style={{ maxWidth: "85px" }}>Cust Part No</th>
+                              <th width="95" style={{ maxWidth: "100px" }}>Cust Desc</th>
                               <th width="85">Width (mm)</th>
                               <th width="95">
                                 <div className="d-flex align-items-center gap-1">
@@ -3560,14 +3661,14 @@ export default function QuotationModal() {
                               onChange={(e) => {
                                 const rate = e.target.value;
                                 setQuotationGstRate(rate);
-                                const numericRate = parseFloat(rate) || 18;
+                                const parsed = parseFloat(rate);
+                                const numericRate = Number.isNaN(parsed) ? 18 : parsed;
                                 setItems(prevItems => prevItems.map(item => ({ ...item, tax_rate: numericRate })));
                               }}
                             >
                               <option value="18">18%</option>
                               <option value="12">12%</option>
                               <option value="5">5%</option>
-                              <option value="28">28%</option>
                               <option value="0">0%</option>
                             </select>
                           </div>
@@ -3968,8 +4069,8 @@ export default function QuotationModal() {
                             <tr>
                               <th style={{ minWidth: '40px' }}>#</th>
                               <th style={{ minWidth: '150px' }}>Item Name</th>
-                              <th style={{ minWidth: '110px' }}>Cust Part No</th>
-                              <th style={{ minWidth: '130px' }}>Cust Desc</th>
+                              <th style={{ width: '80px', minWidth: '75px', maxWidth: '85px' }}>Cust Part No</th>
+                              <th style={{ width: '95px', minWidth: '90px', maxWidth: '100px' }}>Cust Desc</th>
                               <th style={{ minWidth: '85px' }}>Width (mm)</th>
                               <th style={{ minWidth: '95px' }}>
                                 <div className="d-flex align-items-center gap-1">
@@ -4168,14 +4269,14 @@ export default function QuotationModal() {
                               onChange={(e) => {
                                 const rate = e.target.value;
                                 setQuotationGstRate(rate);
-                                const numericRate = parseFloat(rate) || 18;
+                                const parsed = parseFloat(rate);
+                                const numericRate = Number.isNaN(parsed) ? 18 : parsed;
                                 setItems(prevItems => prevItems.map(item => ({ ...item, tax_rate: numericRate })));
                               }}
                             >
                               <option value="18">18%</option>
                               <option value="12">12%</option>
                               <option value="5">5%</option>
-                              <option value="28">28%</option>
                               <option value="0">0%</option>
                             </select>
                           </div>
@@ -4516,23 +4617,7 @@ export default function QuotationModal() {
                     className="form-control"
                     placeholder="Search by item name, brand code, or description..."
                     value={itemSearchTerm}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setItemSearchTerm(value);
-                      if (value.trim().length > 1) {
-                        const searchTerm = value.toLowerCase();
-                        const filtered = stockItems.filter(item =>
-                          item["Item Name"]?.toLowerCase().includes(searchTerm) ||
-                          item["Brand Code"]?.toLowerCase().includes(searchTerm) ||
-                          item["Brand Description"]?.toLowerCase().includes(searchTerm)
-                        ).slice(0, 10);
-                        setSearchResults(filtered);
-                        setShowResults(true);
-                      } else {
-                        setSearchResults([]);
-                        setShowResults(false);
-                      }
-                    }}
+                    onChange={(e) => handleItemSearchChange(e.target.value)}
                   />
 
                   {showResults && searchResults.length > 0 && (
@@ -4540,7 +4625,7 @@ export default function QuotationModal() {
                       {searchResults.map((item, idx) => (
                         <div
                           key={item.id || idx}
-                          className={`p-3 border-bottom ${selectedStockItem?.id === item.id ? 'bg-light' : ''}`}
+                          className={`p-3 border-bottom ${item._isSoldOut ? 'bg-warning bg-opacity-10' : selectedStockItem?.id === item.id ? 'bg-light' : ''}`}
                           style={{ cursor: 'pointer' }}
                           onClick={() => {
                             setSelectedStockItem(item);
@@ -4577,7 +4662,10 @@ export default function QuotationModal() {
                         >
                           <div className="d-flex justify-content-between align-items-start mb-2 mobile-stack">
                             <div>
-                              <div className="fw-bold mb-1 mobile-text-small">{item["Item Name"]}</div>
+                              <div className="fw-bold mb-1 mobile-text-small d-flex align-items-center gap-2">
+                              {item["Item Name"]}
+                              {item._isSoldOut && <span className="badge bg-warning text-dark" style={{fontSize:'0.65rem'}}>Sold Out</span>}
+                            </div>
                               <div className="mb-1">
                                 <span className="badge bg-primary me-1">Brand</span>
                                 <strong className="mobile-text-small">{item["Brand"] || "N/A"}</strong>
