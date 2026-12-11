@@ -8,22 +8,42 @@ import {
   Table,
   Alert,
   Badge,
+  Modal,
 } from "react-bootstrap";
 import "bootstrap/dist/css/bootstrap.min.css";
 import { API_BASE } from "../config";
 
 const API_URL = `${API_BASE}/attendance`; // Flask backend base URL
 
+const OFFICE_LAT = 22.5726; // ✅ Change to your office latitude
+const OFFICE_LON = 88.3639; // ✅ Change to your office longitude
+const MAX_DISTANCE_METERS = 500;
+
+function getDistanceMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 const Attendance = () => {
   const username = localStorage.getItem("username") || "Employee";
   const email = localStorage.getItem("email") || "";
+  const userType = localStorage.getItem("usertype") || "";
 
   const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [currentStatus, setCurrentStatus] = useState("offline");
   const [activeRecordId, setActiveRecordId] = useState(null);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [message, setMessage] = useState("");
-  const [selectedLocation, setSelectedLocation] = useState(null);
+  const [selectedRecordLocations, setSelectedRecordLocations] = useState(null);
+  const [activeLocTab, setActiveLocTab] = useState("in");
   const [loading, setLoading] = useState(false);
 
   // 🕒 Live clock
@@ -72,27 +92,74 @@ const Attendance = () => {
     return { userAgent, platform, deviceType };
   };
 
-  // 📍 Get user coordinates
+  // 📍 Get high-accuracy user coordinates using watchPosition
   const getPosition = () => {
     return new Promise((resolve, reject) => {
-      if ("geolocation" in navigator) {
-        navigator.geolocation.getCurrentPosition(
-          (pos) =>
-            resolve({
-              lat: pos.coords.latitude,
-              lon: pos.coords.longitude,
-            }),
-          (err) => reject(err),
-          { enableHighAccuracy: true, timeout: 10000 }
-        );
-      } else reject(new Error("Geolocation not supported"));
+      if (!("geolocation" in navigator)) {
+        reject(new Error("Geolocation not supported"));
+        return;
+      }
+
+      let bestPos = null;
+      let settled = false;
+      let watchId = null;
+
+      const finish = (pos, err) => {
+        if (settled) return;
+        settled = true;
+        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+        clearTimeout(collectTimer);
+        clearTimeout(hardTimer);
+        if (pos) {
+          resolve({
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+            accuracy: Math.round(pos.coords.accuracy || 0),
+          });
+        } else {
+          reject(err || new Error("Unable to get accurate location"));
+        }
+      };
+
+      // Wait up to 4s to refine GPS fix once we have at least one reading
+      let collectTimer = null;
+      const hardTimer = setTimeout(() => {
+        finish(bestPos, new Error("Location request timed out"));
+      }, 15000);
+
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          if (!bestPos || pos.coords.accuracy < bestPos.coords.accuracy) {
+            bestPos = pos;
+          }
+          // Good enough GPS fix (<= 25m accuracy) -> resolve immediately
+          if (pos.coords.accuracy <= 25) {
+            finish(bestPos);
+            return;
+          }
+          // Otherwise wait up to 4s from first fix for a better reading
+          if (!collectTimer) {
+            collectTimer = setTimeout(() => {
+              finish(bestPos);
+            }, 4000);
+          }
+        },
+        (err) => {
+          if (bestPos) {
+            finish(bestPos);
+          } else {
+            finish(null, err);
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+      );
     });
   };
 
   // 🌍 Reverse geocode to address
   const getAddressFromCoords = async (lat, lon) => {
     try {
-      const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`;
+      const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1`;
       const resp = await fetch(url);
       const data = await resp.json();
       return data.display_name || `Lat: ${lat}, Lon: ${lon}`;
@@ -108,11 +175,19 @@ const Attendance = () => {
 
     setLoading(true);
     try {
-      let lat = null, lon = null, address = "Location unavailable";
+      let lat = null, lon = null, accuracy = null, address = "Location unavailable";
       try {
         const pos = await getPosition();
         lat = pos.lat;
         lon = pos.lon;
+        accuracy = pos.accuracy;
+        const dist = getDistanceMeters(lat, lon, OFFICE_LAT, OFFICE_LON);
+        if (dist > MAX_DISTANCE_METERS) {
+          setMessage(`⚠️ You are ${Math.round(dist)}m away from office. Must be within 500m to check in.`);
+          setLoading(false);
+          setTimeout(() => setMessage(""), 6000);
+          return;
+        }
         address = await getAddressFromCoords(lat, lon);
       } catch (locErr) {
         console.warn("Could not retrieve precise location:", locErr);
@@ -126,7 +201,7 @@ const Attendance = () => {
         date: today,
         checkIn: time,
         device: deviceInfo,
-        location: { lat, lon, address },
+        location: { lat, lon, accuracy, address },
       };
 
       const res = await fetch(`${API_URL}/checkin`, {
@@ -161,11 +236,12 @@ const Attendance = () => {
 
     setLoading(true);
     try {
-      let lat = null, lon = null, address = "Location unavailable";
+      let lat = null, lon = null, accuracy = null, address = "Location unavailable";
       try {
         const pos = await getPosition();
         lat = pos.lat;
         lon = pos.lon;
+        accuracy = pos.accuracy;
         address = await getAddressFromCoords(lat, lon);
       } catch (locErr) {
         console.warn("Could not retrieve precise location:", locErr);
@@ -180,7 +256,7 @@ const Attendance = () => {
         date: today,
         checkOut: time,
         deviceOut: deviceInfo,
-        locationOut: { lat, lon, address },
+        locationOut: { lat, lon, accuracy, address },
       };
 
       const res = await fetch(`${API_URL}/checkout`, {
@@ -257,6 +333,11 @@ const Attendance = () => {
                   <h6 className="text-muted">
                     Email: <strong>{email}</strong>
                   </h6>
+                  {userType && (
+                    <h6>
+                      User Type: <Badge bg="info" text="dark">{userType}</Badge>
+                    </h6>
+                  )}
                 </Col>
                 <Col md={6} className="text-end">
                   <Badge
@@ -394,13 +475,28 @@ const Attendance = () => {
                             <Button
                               variant="info"
                               size="sm"
-                              onClick={() =>
-                                setSelectedLocation(
-                                  r.location_out || r.location_in
-                                )
-                              }
+                              onClick={() => {
+                                const validIn =
+                                  r.location_in && r.location_in.lat && r.location_in.lon
+                                    ? r.location_in
+                                    : null;
+                                const validOut =
+                                  r.location_out && r.location_out.lat && r.location_out.lon
+                                    ? r.location_out
+                                    : null;
+                                if (validIn || validOut) {
+                                  setSelectedRecordLocations({
+                                    in: validIn,
+                                    out: validOut,
+                                    date: r.date,
+                                  });
+                                  setActiveLocTab(validOut ? "out" : "in");
+                                } else {
+                                  alert("Location data not available for this record.");
+                                }
+                              }}
                             >
-                              View
+                              View Map
                             </Button>
                           </td>
                         </tr>
@@ -412,39 +508,86 @@ const Attendance = () => {
             </Card.Body>
           </Card>
 
-          {/* Location Map Viewer */}
-          {selectedLocation && (
-            <Card className="mt-4 shadow-sm">
-              <Card.Header className="d-flex justify-content-between align-items-center">
-                <strong>Location View</strong>
-                <Button
-                  variant="outline-danger"
-                  size="sm"
-                  onClick={() => setSelectedLocation(null)}
-                >
-                  Close
-                </Button>
-              </Card.Header>
-              <Card.Body>
-                <p>
-                  <strong>Address:</strong>{" "}
-                  {selectedLocation.address || "N/A"}
-                </p>
-                <div style={{ height: "400px", width: "100%" }}>
-                  <iframe
-                    title="Location Map"
-                    width="100%"
-                    height="100%"
-                    style={{ border: 0, borderRadius: "10px" }}
-                    loading="lazy"
-                    allowFullScreen
-                    referrerPolicy="no-referrer-when-downgrade"
-                    src={`https://www.google.com/maps?q=${selectedLocation.lat},${selectedLocation.lon}&hl=es;z=14&output=embed`}
-                  ></iframe>
-                </div>
-              </Card.Body>
-            </Card>
-          )}
+          {/* Location Map Modal */}
+          <Modal
+            show={!!selectedRecordLocations}
+            onHide={() => setSelectedRecordLocations(null)}
+            size="lg"
+            centered
+          >
+            <Modal.Header closeButton>
+              <Modal.Title>
+                Attendance Location Map{" "}
+                {selectedRecordLocations?.date ? `(${selectedRecordLocations.date})` : ""}
+              </Modal.Title>
+            </Modal.Header>
+            <Modal.Body>
+              {selectedRecordLocations && (() => {
+                const activeLoc =
+                  activeLocTab === "out" && selectedRecordLocations.out
+                    ? selectedRecordLocations.out
+                    : selectedRecordLocations.in || selectedRecordLocations.out;
+
+                if (!activeLoc) return null;
+
+                return (
+                  <>
+                    {selectedRecordLocations.in && selectedRecordLocations.out && (
+                      <div className="mb-3 d-flex gap-2">
+                        <Button
+                          size="sm"
+                          variant={activeLocTab === "in" ? "primary" : "outline-primary"}
+                          onClick={() => setActiveLocTab("in")}
+                        >
+                          Check-In Location
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant={activeLocTab === "out" ? "primary" : "outline-primary"}
+                          onClick={() => setActiveLocTab("out")}
+                        >
+                          Check-Out Location
+                        </Button>
+                      </div>
+                    )}
+                    <p className="mb-1">
+                      <strong>Address:</strong>{" "}
+                      {activeLoc.address || `Lat: ${activeLoc.lat}, Lon: ${activeLoc.lon}`}
+                    </p>
+                    <p className="mb-3">
+                      <strong>Coordinates:</strong> {activeLoc.lat}, {activeLoc.lon}
+                      {activeLoc.accuracy ? ` (±${activeLoc.accuracy}m)` : ""}
+                      <a
+                        href={`https://www.google.com/maps?q=${activeLoc.lat},${activeLoc.lon}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ marginLeft: 10, color: "#0d6efd", fontWeight: 600 }}
+                      >
+                        Open in Google Maps ↗
+                      </a>
+                    </p>
+                    <div style={{ height: "420px", width: "100%" }}>
+                      <iframe
+                        title="Location Map"
+                        width="100%"
+                        height="100%"
+                        style={{ border: 0, borderRadius: "10px" }}
+                        loading="lazy"
+                        allowFullScreen
+                        referrerPolicy="no-referrer-when-downgrade"
+                        src={`https://maps.google.com/maps?q=${activeLoc.lat},${activeLoc.lon}&z=17&output=embed`}
+                      ></iframe>
+                    </div>
+                  </>
+                );
+              })()}
+            </Modal.Body>
+            <Modal.Footer>
+              <Button variant="secondary" onClick={() => setSelectedRecordLocations(null)}>
+                Close
+              </Button>
+            </Modal.Footer>
+          </Modal>
         </Col>
       </Row>
     </Container>

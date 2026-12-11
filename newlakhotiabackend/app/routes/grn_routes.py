@@ -490,8 +490,6 @@ def generate_invoice_number():
 # GENERATE BATCH CODE (Guaranteed Unique)
 # -------------------------------------------------------------------
 def generate_batch_code(brand, po_number=None, date_str=None, exclude_codes=None):
-    from app.models.stock import Stock
-
     if not brand:
         brand = "GEN"
     
@@ -511,27 +509,10 @@ def generate_batch_code(brand, po_number=None, date_str=None, exclude_codes=None
     seq = count + 1
     while True:
         candidate = f"{brand_code}-{date_str}-{str(seq).zfill(3)}"
-        if (
-            candidate not in exclude_codes
-            and not GRN.query.filter_by(batch_code=candidate).first()
-            and not Stock.query.filter_by(batch_code=candidate).first()
-        ):
+        if candidate not in exclude_codes and not GRN.query.filter_by(batch_code=candidate).first():
             exclude_codes.add(candidate)
             return candidate
         seq += 1
-
-
-def split_quantity_units(qty):
-    """Split a received quantity into individual unit quantities (e.g. 3 -> [1.0, 1.0, 1.0], 2.5 -> [1.0, 1.0, 0.5])."""
-    num = float(qty or 0.0)
-    if num <= 0:
-        return []
-    whole = int(num)
-    remainder = round(num - whole, 4)
-    units = [1.0] * whole
-    if remainder > 0:
-        units.append(remainder)
-    return units
 
 
 # -------------------------------------------------------------------
@@ -1442,7 +1423,7 @@ def create_direct_grn():
         po_number = data.get("po_number")
         po_date = data.get("po_date")
         company_name = data.get("company_name")
-        invoice_number = (data.get("invoice_number") or "").strip()
+        invoice_number = data.get("invoice_number") or generate_invoice_number()
         invoice_date = data.get("invoice_date") or datetime.now().strftime("%Y-%m-%d")
         transport_charges = float(data.get("transport_charges") or 0.0)
         other_expense = float(data.get("other_expense") or 0.0)
@@ -1451,9 +1432,6 @@ def create_direct_grn():
 
         if not po_number:
             return jsonify({"success": False, "message": "PO Number is required"}), 400
-
-        if not invoice_number:
-            return jsonify({"success": False, "message": "Supplier Invoice Number is required"}), 400
 
         if not items:
             return jsonify({"success": False, "message": "At least one item must be received"}), 400
@@ -1483,11 +1461,7 @@ def create_direct_grn():
             invoice_qty = float(item.get("invoice_quantity") or received_qty)
             po_rate = float(item.get("po_rate") or item.get("buy_price") or 0.0)
             invoice_rate = float(item.get("invoice_rate") or po_rate)
-            provided_batch_codes = [
-                str(bc).strip() for bc in (item.get("batch_codes") or []) if str(bc).strip()
-            ]
-            if not provided_batch_codes and (item.get("batch_code") or "").strip():
-                provided_batch_codes = [(item.get("batch_code") or "").strip()]
+            batch_code = (item.get("batch_code") or "").strip()
             item_transport = float(item.get("transport_charges") or transport_charges or 0.0)
             item_other = float(item.get("other_expense") or other_expense or 0.0)
             item_remarks = item.get("remarks") or remarks
@@ -1502,69 +1476,62 @@ def create_direct_grn():
             unit = item.get("unit") or po_item.get("unit", "PCS")
             original_qty = float(item.get("total_po_qty") or po_item.get("quantity", 0))
 
-            unit_quantities = split_quantity_units(received_qty)
+            # Auto-generate guaranteed unique batch code if not provided or if duplicate
+            if not batch_code or batch_code in used_batch_codes or GRN.query.filter_by(batch_code=batch_code).first():
+                batch_code = generate_batch_code(brand, po_number, datetime.now().strftime("%Y%m%d"), used_batch_codes)
+            used_batch_codes.add(batch_code)
+
+            # Delivery sequence
             prev_seq_count = GRN.query.filter_by(po_number=po_number, item_name=item_name, status="active").count()
-            running_delivered_before = existing_delivery_map.get(item_name, 0.0)
+            delivered_before = existing_delivery_map.get(item_name, 0.0)
+            
+            is_partial = (delivered_before + received_qty) < original_qty
 
-            for unit_idx, unit_qty in enumerate(unit_quantities):
-                unit_batch_code = provided_batch_codes[unit_idx] if unit_idx < len(provided_batch_codes) else ""
+            new_grn = GRN(
+                po_number=po_number,
+                invoice_number=invoice_number,
+                invoice_date=invoice_date,
+                company_name=company_name or po.company_name,
+                customer_name=po.customer_name,
+                item_name=item_name,
+                brand=brand,
+                buy_price=po_rate,
+                batch_code=batch_code,
+                company_address=po.company_address,
+                customer_mobile=po.customer_mobile,
+                customer_email=po.customer_email,
+                department=po.department,
+                gst_number=po.gst_number,
+                supplier_part_no=po.supplier_part_no,
+                supplier_description=po.supplier_description,
+                brand_code=brand_code,
+                brand_description=brand_desc,
+                length=str(length),
+                width=str(width),
+                unit=unit,
+                quantity=received_qty,
+                status="active",
+                is_partial=is_partial,
+                delivery_sequence=prev_seq_count + 1,
+                original_quantity=original_qty,
+                delivered_before=delivered_before,
+                po_date=po_date or (po.po_date.isoformat() if hasattr(po.po_date, 'isoformat') else str(po.po_date)),
+                invoice_quantity=invoice_qty,
+                invoice_rate=invoice_rate,
+                transport_charges=item_transport,
+                other_expense=item_other,
+                remarks=item_remarks
+            )
+            db.session.add(new_grn)
+            saved_grn_records.append(new_grn)
 
-                # Auto-generate guaranteed unique batch code if not provided or if duplicate
-                if (
-                    not unit_batch_code
-                    or unit_batch_code in used_batch_codes
-                    or GRN.query.filter_by(batch_code=unit_batch_code).first()
-                    or Stock.query.filter_by(batch_code=unit_batch_code).first()
-                ):
-                    unit_batch_code = generate_batch_code(brand, po_number, datetime.now().strftime("%Y%m%d"), used_batch_codes)
-                used_batch_codes.add(unit_batch_code)
-
-                is_partial = (running_delivered_before + unit_qty) < original_qty
-                unit_invoice_qty = round(invoice_qty * (unit_qty / received_qty), 4)
-                unit_transport = item_transport if unit_idx == 0 else 0.0
-                unit_other = item_other if unit_idx == 0 else 0.0
-
-                new_grn = GRN(
-                    po_number=po_number,
-                    invoice_number=invoice_number,
-                    invoice_date=invoice_date,
-                    company_name=company_name or po.company_name,
-                    customer_name=po.customer_name,
-                    item_name=item_name,
-                    brand=brand,
-                    buy_price=po_rate,
-                    batch_code=unit_batch_code,
-                    company_address=po.company_address,
-                    customer_mobile=po.customer_mobile,
-                    customer_email=po.customer_email,
-                    department=po.department,
-                    gst_number=po.gst_number,
-                    supplier_part_no=po.supplier_part_no,
-                    supplier_description=po.supplier_description,
-                    brand_code=brand_code,
-                    brand_description=brand_desc,
-                    length=str(length),
-                    width=str(width),
-                    unit=unit,
-                    quantity=unit_qty,
-                    status="active",
-                    is_partial=is_partial,
-                    delivery_sequence=prev_seq_count + 1 + unit_idx,
-                    original_quantity=original_qty,
-                    delivered_before=running_delivered_before,
-                    po_date=po_date or (po.po_date.isoformat() if hasattr(po.po_date, 'isoformat') else str(po.po_date)),
-                    invoice_quantity=unit_invoice_qty,
-                    invoice_rate=invoice_rate,
-                    transport_charges=unit_transport,
-                    other_expense=unit_other,
-                    remarks=item_remarks
-                )
-                db.session.add(new_grn)
-                saved_grn_records.append(new_grn)
-                running_delivered_before += unit_qty
-
-                # Create individual Stock item per unit batch code
-                try:
+            # Update / Create Stock item
+            try:
+                stock_item = Stock.query.filter_by(batch_code=batch_code).first()
+                if stock_item:
+                    stock_item.quantity = (stock_item.quantity or 0) + received_qty
+                    stock_item.calculate_auto_count()
+                else:
                     len_val = float(length) if length and str(length).replace('.', '', 1).isdigit() else 0.0
                     wid_val = float(width) if width and str(width).replace('.', '', 1).isdigit() else 0.0
                     new_stock = Stock(
@@ -1574,16 +1541,14 @@ def create_direct_grn():
                         brand_description=brand_desc,
                         length=len_val,
                         width=wid_val,
-                        quantity=unit_qty,
+                        quantity=received_qty,
                         buy_price=invoice_rate or po_rate,
-                        batch_code=unit_batch_code,
+                        batch_code=batch_code,
                         unit=unit
                     )
                     db.session.add(new_stock)
-                except Exception as stock_err:
-                    print(f"Warning: Stock update failed: {stock_err}")
-
-            existing_delivery_map[item_name] = running_delivered_before
+            except Exception as stock_err:
+                print(f"Warning: Stock update failed: {stock_err}")
 
         if not saved_grn_records:
             return jsonify({"success": False, "message": "No valid received items to save"}), 400
@@ -1644,7 +1609,6 @@ def create_direct_grn():
             "message": f"GRN created successfully! Invoice Number: {invoice_number}",
             "invoice_number": invoice_number,
             "items_count": len(saved_grn_records),
-            "batch_codes": [r.batch_code for r in saved_grn_records],
             "data": [r.to_dict() for r in saved_grn_records]
         }), 201
 

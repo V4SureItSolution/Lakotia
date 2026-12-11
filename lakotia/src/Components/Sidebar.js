@@ -110,21 +110,26 @@ export const menuItems = [
       { name: "Departments", icon: <FaSitemap />, path: "/departments" },
       { name: "Designations", icon: <FaUserTag />, path: "/designations" },
       { name: "Employees", icon: <FaUserTie />, path: "/employees" },
-      { name: "User Types", icon: <FaUserCog />, path: "/user-types" },
-      { name: "Settings", icon: <FaCogs />, path: "/Settings" },
-      { name: "AccessControl", icon: <FaShieldAlt />, path: "/accesscontrol" }
+      { name: "User Types", icon: <FaUserCog />, path: "/user-types" }
     ]
   },
 
-  // ========== ATTENDANCE & REPORTS ==========
+  // ========== ATTENDANCE ==========
   {
-    category: "Attendance & Reports",
+    category: "Attendance",
     items: [
       { name: "Attendance", icon: <FaUserClock />, path: "/attendance" },
       { name: "Admin Attendance", icon: <FaUserCheck />, path: "/AdminAttendance" },
-      { name: "Attendance Report", icon: <FaChartBar />, path: "/AttendanceReport" },
-      { name: "Visit Report", icon: <FaRoute />, path: "/visitreport" },
-      { name: "Admin Visit Report", icon: <FaClipboardCheck />, path: "/AdminVisitReport" }
+    ]
+  },
+
+  // ========== REPORTS ==========
+  {
+    category: "Reports",
+    items: [
+      { name: "Attendance Report", icon: <FaRegCalendarCheck />, path: "/reports/attendance" },
+      { name: "Visit Reports", icon: <FaRoute />, path: "/reports/visit" },
+      { name: "Admin Visit Reports", icon: <FaClipboardCheck />, path: "/reports/admin-visit" },
     ]
   },
 
@@ -176,7 +181,6 @@ export const menuItems = [
       { name: "Enquiry Report", icon: <FaRegFileAlt />, path: "/enquiryreport" },
       { name: "Employee Report", icon: <FaFileExport />, path: "/EmployeeReport" },
       { name: "OrderDelivered", icon: <FaFileExport />, path: "/orderdelivered" },
-
     ]
   }
 ];
@@ -188,7 +192,7 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile }) => {
   const location = useLocation();
   const [allowedModules, setAllowedModules] = useState([]);
   const [expandedCategories, setExpandedCategories] = useState({});
-  
+
   // ⭐ Read from localStorage
   const userTypeName = (localStorage.getItem("usertype") || "").toLowerCase();
   const userTypeId = Number(localStorage.getItem("user_type_id"));
@@ -248,10 +252,10 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile }) => {
     // 1. User type is admin (userTypeId === 1)
     // 2. User type is undefined, "undefined", or empty
     // 3. User type is "unknown" (from original logic)
-    const showAllModules = 
-      userTypeId === 1 || 
-      !userTypeName || 
-      userTypeName === "common" || 
+    const showAllModules =
+      userTypeId === 1 ||
+      !userTypeName ||
+      userTypeName === "common" ||
       userTypeName === "unknown";
 
     if (showAllModules) {
@@ -270,6 +274,8 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile }) => {
         if (itemLower === "nbp update" && allowedModules.includes("mrp update")) return true;
         if (itemLower === "grn record" && allowedModules.includes("grn")) return true;
         if (itemLower === "grn" && allowedModules.includes("grn record")) return true;
+        if (itemLower === "visit reports" && allowedModules.includes("visit report")) return true;
+        if (itemLower === "admin visit reports" && allowedModules.includes("admin visit report")) return true;
         return false;
       })
     })).filter(category => category.items.length > 0);
@@ -283,7 +289,7 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile }) => {
     <>
       {/* Overlay without visual feedback - captures clicks to close sidebar */}
       {showOverlay && <div style={styles.overlay} onClick={handleOverlayClick} />}
-      
+
       <div
         style={{
           ...styles.sidebar,
@@ -301,11 +307,11 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile }) => {
         <div style={styles.menuContainer}>
           {filteredMenu.map((category) => {
             const isExpanded = expandedCategories[category.category] !== false;
-            
+
             return (
               <div key={category.category} style={styles.categoryContainer}>
                 {/* Category Header */}
-                <div 
+                <div
                   style={styles.categoryHeader}
                   onClick={() => toggleCategory(category.category)}
                 >
@@ -407,7 +413,7 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile }) => {
 
 // ⭐ Helper function to get category icons
 const getCategoryIcon = (category) => {
-  switch(category) {
+  switch (category) {
     case "Dashboard": return <FaChartArea />;
     case "Partner Masters": return <FaBriefcase />;
     case "User & System": return <FaUsers />;
@@ -416,6 +422,7 @@ const getCategoryIcon = (category) => {
     case "Labour Management": return <FaHardHat />;
     case "Stock & Sales": return <FaStore />;
     case "Quotation & Projects": return <FaBusinessTime />;
+    case "Reports": return <FaChartBar />;
     default: return <FaFolder />;
   }
 };

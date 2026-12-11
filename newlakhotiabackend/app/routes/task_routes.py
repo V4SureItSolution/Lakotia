@@ -34,6 +34,7 @@ def create_task():
             po_number=po_number,  # ✅ Auto-generated or provided
             
             description=data.get("description", ""),
+            specification=data.get("specification", ""),
             priority=data.get("priority", "Medium"),
             dueDate=data.get("dueDate", ""),
             assignedTo=data.get("assignedTo", ""),
@@ -186,7 +187,7 @@ def update_task(id):
         task = Task.query.get_or_404(id)
 
         update_fields = [
-            'po_number', 'description', 'priority', 'dueDate',
+            'po_number', 'description', 'specification', 'priority', 'dueDate',
             'assignedTo', 'assignedBy', 'assignedByEmail',
             'quotation_id', 'quotation_number', 'company_name', 'company_address',
             'item_id', 'item_name', 'supplier_part_no', 'brand_code', 'batch_no',
@@ -307,7 +308,7 @@ def update_task_status(id):
         if not new_status:
             return jsonify({"success": False, "message": "Status is required"}), 400
         
-        valid_statuses = ["Pending", "In Progress", "No Stock", "Completed", "Cancelled"]
+        valid_statuses = ["Pending", "In Progress", "No Stock", "Completed", "Rejected", "No Task", "Cancelled"]
         if new_status not in valid_statuses:
             # Case insensitive fallback
             matched = next((s for s in valid_statuses if s.lower() == new_status.lower()), None)
@@ -330,8 +331,9 @@ def update_task_status(id):
         elif new_status != "Completed":
             task.completedAt = None
 
-        if new_status == "Cancelled":
-            task.cancelledAt = datetime.utcnow()
+        if new_status in ("Cancelled", "Rejected", "No Task"):
+            if new_status == "Cancelled":
+                task.cancelledAt = datetime.utcnow()
             task.cancellation_reason = remarks
 
         task.status = new_status

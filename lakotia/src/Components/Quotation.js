@@ -202,7 +202,6 @@ export default function QuotationModal() {
   const [ccEmail, setCcEmail] = useState("");
   const [paymentTerms, setPaymentTerms] = useState("Immediate");
   const [deliveryTerms, setDeliveryTerms] = useState("Within 7-10 business days");
-  const [transport, setTransport] = useState("");
 
   const [showCompanyDropdown, setShowCompanyDropdown] = useState(false);
   const [filteredCompanies, setFilteredCompanies] = useState([]);
@@ -918,7 +917,6 @@ export default function QuotationModal() {
     setCcEmail("");
     setPaymentTerms("Immediate");
     setDeliveryTerms("Within 7-10 business days");
-    setTransport("");
     setQuotationPacking("0");
     setQuotationFreight("0");
     setQuotationGstRate("18");
@@ -1951,16 +1949,13 @@ export default function QuotationModal() {
           @media print {
             body { padding: 10px; }
             .no-print { display: none; }
-            .table { font-size: 10px; }
+            .table { font-size: 11px; }
             .summary-table { font-size: 11px; }
           }
           .invoice-header { border-bottom: 2px solid #333; padding-bottom: 15px; margin-bottom: 20px; }
           .total-row { font-weight: bold; }
-          .table th { background-color: #f8f9fa; font-size: 10px; padding: 4px 5px; white-space: nowrap; text-align: center; vertical-align: middle; }
-          .table td { padding: 4px 5px; font-size: 10px; vertical-align: middle; }
-          .item-name-cell { text-align: left !important; white-space: normal; word-break: break-word; }
-          .num-cell { text-align: right !important; white-space: nowrap; }
-          .center-cell { text-align: center !important; white-space: nowrap; }
+          .table th { background-color: #f8f9fa; font-size: 11px; padding: 5px 8px; }
+          .table td { padding: 5px 8px; font-size: 11px; }
           .text-primary { color: #0d6efd !important; }
           .text-danger { color: #dc3545 !important; }
           .text-success { color: #198754 !important; }
@@ -2053,34 +2048,21 @@ export default function QuotationModal() {
           </div>
           
           <div class="table-responsive">
-            <table class="table table-bordered table-sm" style="table-layout:fixed;width:100%;">
-              <colgroup>
-                <col style="width:3%">
-                <col style="width:26%">
-                <col style="width:9%">
-                <col style="width:14%">
-                <col style="width:7%">
-                <col style="width:7%">
-                <col style="width:5%">
-                <col style="width:5%">
-                <col style="width:10%">
-                <col style="width:5%">
-                <col style="width:9%">
-              </colgroup>
+            <table class="table table-bordered table-sm">
               <thead class="table-light">
                 <tr>
-                  <th class="center-cell">#</th>
-                  <th class="item-name-cell">Item Name</th>
-                  <th class="center-cell">Cust. Part No.</th>
-                  <th class="item-name-cell">Cust. Description</th>
-                  <th class="center-cell">Width (mm)</th>
-                  <th class="center-cell">Length (M)</th>
-                  <th class="center-cell">Qty</th>
-                  <th class="center-cell">UoM</th>
-                  <th class="num-cell">Price/Unit</th>
-                  <th class="center-cell">GST%</th>
-                  <th class="num-cell">Total</th>
-                </tr>
+                  <th>#</th>
+                  <th>Item Name</th>
+                  <th>Customer Part No.</th>
+                  <th>Customer Description</th>
+                  <th>Cut Width (mm)</th>
+                  <th>Cut Length (M)</th>
+                  <th>Qty</th>
+                  <th>UoM</th>
+                  <th>Price/Unit</th>
+                  <th>GST %</th>
+                  <th>Total</th>
+                 </tr>
               </thead>
               <tbody>
                 ${items.map((item, index) => {
@@ -2091,20 +2073,20 @@ export default function QuotationModal() {
 
       return `
                     <tr>
-                      <td class="center-cell">${index + 1}</td>
-                      <td class="item-name-cell">
-                        <strong>${item.item_name}</strong>
-                        ${brand_code ? `<div class="text-muted" style="font-size:9px;">Code: ${brand_code}</div>` : ''}
+                      <td>${index + 1}</td>
+                      <td>
+                        <div><strong>${item.item_name}</strong></div>
+                        ${brand_code ? `<div class="text-muted" style="font-size: 10px;">Code: ${brand_code}</div>` : ''}
                       </td>
-                      <td class="center-cell">${item.customer_part_no || item.supplier_part_no || '-'}</td>
-                      <td class="item-name-cell">${customer_description || '-'}</td>
-                      <td class="center-cell">${item.cut_width || '-'}</td>
-                      <td class="center-cell">${use_length ? (item.length || '-') : '-'}</td>
-                      <td class="center-cell">${item.quantity || ''}</td>
-                      <td class="center-cell">${item.unit || ''}</td>
-                      <td class="num-cell">₹${itemPricePerUnit.toFixed(2)}</td>
-                      <td class="center-cell">${item.tax_rate || 18}%</td>
-                      <td class="num-cell"><strong>₹${totalAmount.toFixed(2)}</strong></td>
+                      <td>${item.customer_part_no || item.supplier_part_no || ''}</td>
+                      <td>${customer_description || ''}</td>
+                      <td>${item.cut_width || ''}</td>
+                      <td>${use_length ? (item.length || '') : '-'}</td>
+                      <td>${item.quantity || ''}</td>
+                      <td>${item.unit || ''}</td>
+                      <td>₹${itemPricePerUnit.toFixed(2)}</td>
+                      <td>${item.tax_rate || 18}%</td>
+                      <td><strong>₹${totalAmount.toFixed(2)}</strong></td>
                     </tr>
                   `;
     }).join('')}
@@ -3309,20 +3291,6 @@ export default function QuotationModal() {
                   />
                 </div>
 
-                <div className="mb-3">
-                  <label className="form-label">
-                    <i className="bi bi-box-seam me-1"></i>
-                    Transport
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    value={transport}
-                    onChange={(e) => setTransport(e.target.value)}
-                    placeholder="Enter transport details (e.g. By Road / DTDC / Self Pickup)"
-                  />
-                </div>
-
                 <div className="modal-footer mobile-btn-group">
                   <button type="button" className="btn btn-secondary" onClick={cancelQuotation}>
                     <i className="bi bi-x-circle me-1"></i>Cancel
@@ -3891,20 +3859,6 @@ export default function QuotationModal() {
                     value={deliveryTerms}
                     onChange={(e) => setDeliveryTerms(e.target.value)}
                     placeholder="Enter delivery terms (e.g. Delivery within 7-10 business days / Ex-Factory)"
-                  />
-                </div>
-
-                <div className="mb-3">
-                  <label className="form-label">
-                    <i className="bi bi-box-seam me-1"></i>
-                    Transport
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    value={transport}
-                    onChange={(e) => setTransport(e.target.value)}
-                    placeholder="Enter transport details (e.g. By Road / DTDC / Self Pickup)"
                   />
                 </div>
 

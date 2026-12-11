@@ -28,12 +28,10 @@ import TaskPage from "./Components/Task";
 import Taskstatus from "./Components/TaskStatus";
 import AdminTask from "./Components/AdminTask";
 import SalaryReport from "./Components/EsiSalaryReport";
-import Settings from "./Components/Settings";
 import AdvancePage from "./Components/AdvancePage";
 import CasualLabourSalaryReport from "./Components/NoEsiPf";
 import IndustrySegmentationPage from "./Components/IndustrialSegmentation";
 import CasualLeave from "./Components/CasualLeave";
-import AccessControlPage from "./Components/AccessControl";
 import StockUploadPage from "./Components/StockUpload";
 import GRNPage from "./Components/GRNEntry";
 import GRNRecordPage from "./Components/Grn";
@@ -51,6 +49,7 @@ import Enquiryreport from "./Components/EnquiryReport";
 import Dashboardsetter from "./Components/Dashboardsetter";
 import EmployeeReportPage from "./Components/EmployeeReport";
 import PurchaseOrderReceiptPage from "./Components/PurchaseOrderReceived";
+import ReportsPage from "./Components/ReportsPage";
 
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -262,14 +261,14 @@ function AppContent({
                   element={<AttendanceReport />}
                 />
                 <Route path="/EsiReport" element={<SalaryReport />} />
-                <Route path="/Settings" element={<Settings />} />
+                <Route path="/Settings" element={<UserTypePage initialTab="settings" />} />
                 <Route path="/Loan" element={<AdvancePage />} />
                 <Route path="/CasualLeave" element={<CasualLeave />} />
                 <Route
                   path="/noesipf"
                   element={<CasualLabourSalaryReport />}
                 />
-                <Route path="/accesscontrol" element={<AccessControlPage />} />
+                <Route path="/accesscontrol" element={<UserTypePage initialTab="access" />} />
                 <Route
                   path="/quotationreport"
                   element={<QuotationReportPage />}
@@ -292,6 +291,11 @@ function AppContent({
                 <Route path="/dashboardsetter" element={<Dashboardsetter />} />
                 <Route path="/orderdelivered" element={<PurchaseOrderReceiptPage />} />
                 <Route path="/IndustrialSegmentation" element={<IndustrySegmentationPage />} />
+
+                {/* REPORTS */}
+                <Route path="/reports/attendance" element={<ReportsPage />} />
+                <Route path="/reports/visit" element={<ReportsPage />} />
+                <Route path="/reports/admin-visit" element={<ReportsPage />} />
 
                 {/* 🔁 FALLBACK */}
                 <Route

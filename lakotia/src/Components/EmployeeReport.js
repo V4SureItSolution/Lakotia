@@ -18,7 +18,6 @@ const EmployeePage = () => {
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [loggedUser, setLoggedUser] = useState("");
   const [departments, setDepartments] = useState([]);
-  const [designations, setDesignations] = useState([]);
   const [userTypes, setUserTypes] = useState([]);
   
   // State for showing/hiding passwords
@@ -102,12 +101,6 @@ const EmployeePage = () => {
       .then((data) => setDepartments(data))
       .catch(() => toast.error("Error fetching departments"));
 
-    // Fetch Designations
-    fetch(`${API_BASE}/designations`)
-      .then((res) => res.json())
-      .then((data) => setDesignations(data))
-      .catch(() => toast.error("Error fetching designations"));
-
     // Fetch User Types
     fetch(`${API_BASE}/usertype`)
       .then((res) => res.json())
@@ -130,7 +123,7 @@ const EmployeePage = () => {
         emp.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         emp.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         emp.department?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        emp.designation?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        emp.userType?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         emp.mobile?.includes(searchTerm) ||
         emp.esiPfStatus?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         emp.pan?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -173,7 +166,6 @@ const EmployeePage = () => {
     email: "",
     address: "",
     department: "",
-    designation: "",
     doj: "",
     userType: "",
     mobile: "",
@@ -583,7 +575,6 @@ const EmployeePage = () => {
         email: data.email || "",
         address: data.address || "",
         department: data.department || "",
-        designation: data.designation || "",
         doj: data.doj || "",
         userType: data.userType || "",
         mobile: data.mobile || "",
@@ -637,7 +628,7 @@ const EmployeePage = () => {
         "Employee ID": emp.id || "-",
         "Employee Name": emp.name || "N/A",
         "Department": emp.department || "N/A",
-        "Designation": emp.designation || "N/A",
+        "User Type": emp.userType || "N/A",
         "Email": emp.email || "N/A",
         "Mobile": emp.mobile || "N/A",
         "ESI/PF Status": emp.esiPfStatus || "N/A",
@@ -653,7 +644,7 @@ const EmployeePage = () => {
         { wch: 12 }, // Employee ID
         { wch: 22 }, // Name
         { wch: 18 }, // Department
-        { wch: 18 }, // Designation
+        { wch: 18 }, // User Type
         { wch: 28 }, // Email
         { wch: 15 }, // Mobile
         { wch: 14 }, // ESI/PF Status
@@ -705,13 +696,13 @@ const EmployeePage = () => {
       doc.setLineWidth(0.5);
       doc.line(14, 30, 283, 30);
 
-      const tableHeaders = [["#", "ID", "Name", "Department", "Designation", "Email", "Mobile", "ESI/PF Status", "DOJ", "Created By"]];
+      const tableHeaders = [["#", "ID", "Name", "Department", "User Type", "Email", "Mobile", "ESI/PF Status", "DOJ", "Created By"]];
       const tableData = filteredEmployees.map((emp, idx) => [
         idx + 1,
         emp.id || "-",
         emp.name || "N/A",
         emp.department || "N/A",
-        emp.designation || "N/A",
+        emp.userType || "N/A",
         emp.email || "N/A",
         emp.mobile || "N/A",
         emp.esiPfStatus || "N/A",
@@ -826,7 +817,7 @@ const EmployeePage = () => {
           <FaSearch style={styles.searchIcon} />
           <input
             type="text"
-            placeholder="Search by name, email, department, designation, mobile, PAN, or Aadhar..."
+            placeholder="Search by name, email, department, user type, mobile, PAN, or Aadhar..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             onKeyPress={handleKeyPress}
@@ -1110,23 +1101,6 @@ const EmployeePage = () => {
                   </div>
 
                   <div>
-                    <label style={styles.label}>Designation</label>
-                    <select
-                      name="designation"
-                      value={formData.designation}
-                      onChange={handleChange}
-                      style={styles.input}
-                    >
-                      <option value="">Select Designation</option>
-                      {designations.map((des) => (
-                        <option key={des.id} value={des.name}>
-                          {des.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
                     <label style={styles.label}>Date of Joining</label>
                     <input
                       type="date"
@@ -1293,9 +1267,6 @@ const EmployeePage = () => {
                   <strong>Department:</strong> <span>{selectedEmployee.department}</span>
                 </div>
                 <div style={styles.viewRow}>
-                  <strong>Designation:</strong> <span>{selectedEmployee.designation}</span>
-                </div>
-                <div style={styles.viewRow}>
                   <strong>Gender:</strong> <span>{selectedEmployee.gender}</span>
                 </div>
                 <div style={styles.viewRow}>
@@ -1391,7 +1362,7 @@ const EmployeePage = () => {
               <th style={styles.th}>Photo</th>
               <th style={styles.th}>Name</th>
               <th style={styles.th}>Department</th>
-              <th style={styles.th}>Designation</th>
+              <th style={styles.th}>User Type</th>
               <th style={styles.th}>Email</th>
               <th style={styles.th}>Mobile</th>
               <th style={styles.th}>ESI/PF Status</th>
@@ -1419,7 +1390,7 @@ const EmployeePage = () => {
                   </td>
                   <td style={styles.td}>{emp.name}</td>
                   <td style={styles.td}>{emp.department}</td>
-                  <td style={styles.td}>{emp.designation}</td>
+                  <td style={styles.td}>{emp.userType || "N/A"}</td>
                   <td style={styles.td}>{emp.email}</td>
                   <td style={styles.td}>{emp.mobile}</td>
                   <td style={styles.td}>

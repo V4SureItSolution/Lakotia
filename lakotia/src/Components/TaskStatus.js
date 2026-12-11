@@ -21,7 +21,6 @@ const TaskPage = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [priorityFilter, setPriorityFilter] = useState("All");
-  const [dateFilter, setDateFilter] = useState("All");
   
   // View modal state
   const [showViewModal, setShowViewModal] = useState(false);
@@ -94,36 +93,6 @@ const TaskPage = () => {
       filtered = filtered.filter(task => task.priority === priorityFilter);
     }
     
-    // Apply date filter
-    if (dateFilter !== "All") {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      
-      const tomorrow = new Date(today);
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      
-      const weekFromNow = new Date(today);
-      weekFromNow.setDate(weekFromNow.getDate() + 7);
-      
-      filtered = filtered.filter(task => {
-        if (!task.dueDate) return false;
-        const dueDate = new Date(task.dueDate);
-        
-        switch(dateFilter) {
-          case "Today":
-            return dueDate.toDateString() === today.toDateString();
-          case "Tomorrow":
-            return dueDate.toDateString() === tomorrow.toDateString();
-          case "This Week":
-            return dueDate >= today && dueDate <= weekFromNow;
-          case "Overdue":
-            return dueDate < today;
-          default:
-            return true;
-        }
-      });
-    }
-    
     // Apply search term
     if (searchTerm.trim() !== "") {
       const searchLower = searchTerm.toLowerCase();
@@ -142,7 +111,7 @@ const TaskPage = () => {
     
     setFilteredTasks(filtered);
     setCurrentPage(1);
-  }, [tasks, searchTerm, statusFilter, priorityFilter, dateFilter]);
+  }, [tasks, searchTerm, statusFilter, priorityFilter]);
 
   // Calculate statistics
   const taskStats = useMemo(() => {
@@ -153,13 +122,6 @@ const TaskPage = () => {
       noStock: tasks.filter(t => t.status === "No Stock").length,
       completed: tasks.filter(t => t.status === "Completed").length,
       highPriority: tasks.filter(t => t.priority === "High").length,
-      overdue: tasks.filter(t => {
-        if (!t.dueDate) return false;
-        const dueDate = new Date(t.dueDate);
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        return dueDate < today && t.status !== "Completed";
-      }).length
     };
     return stats;
   }, [tasks]);
@@ -281,7 +243,6 @@ const TaskPage = () => {
   const resetFilters = () => {
     setStatusFilter("All");
     setPriorityFilter("All");
-    setDateFilter("All");
     setSearchTerm("");
   };
 
@@ -349,8 +310,8 @@ const TaskPage = () => {
         <Col md={2} sm={6} className="mb-3">
           <Card className="text-center h-100 shadow-sm">
             <Card.Body className="p-3">
-              <Card.Title className="text-danger fs-4">{taskStats.overdue}</Card.Title>
-              <Card.Text className="text-muted mb-0">Overdue</Card.Text>
+              <Card.Title className="text-danger fs-4">{taskStats.highPriority}</Card.Title>
+              <Card.Text className="text-muted mb-0">High Priority</Card.Text>
             </Card.Body>
           </Card>
         </Col>
@@ -365,7 +326,7 @@ const TaskPage = () => {
                 <Form.Label className="small fw-bold">Search Tasks</Form.Label>
                 <Form.Control
                   type="text"
-                  placeholder="Search by PO number, item, brand, batch..."
+                  placeholder="Search by PO number, item, batch..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                 />
@@ -384,11 +345,13 @@ const TaskPage = () => {
                   <option value="In Progress">In Progress</option>
                   <option value="No Stock">No Stock</option>
                   <option value="Completed">Completed</option>
+                  <option value="Rejected">Rejected</option>
+                  <option value="No Task">No Task</option>
                 </Form.Select>
               </Form.Group>
             </Col>
             
-            <Col md={2} className="mb-3">
+            <Col md={3} className="mb-3">
               <Form.Group controlId="priorityFilter">
                 <Form.Label className="small fw-bold">Priority</Form.Label>
                 <Form.Select
@@ -403,23 +366,7 @@ const TaskPage = () => {
               </Form.Group>
             </Col>
             
-            <Col md={2} className="mb-3">
-              <Form.Group controlId="dateFilter">
-                <Form.Label className="small fw-bold">Due Date</Form.Label>
-                <Form.Select
-                  value={dateFilter}
-                  onChange={(e) => setDateFilter(e.target.value)}
-                >
-                  <option value="All">All Dates</option>
-                  <option value="Today">Today</option>
-                  <option value="Tomorrow">Tomorrow</option>
-                  <option value="This Week">This Week</option>
-                  <option value="Overdue">Overdue</option>
-                </Form.Select>
-              </Form.Group>
-            </Col>
-            
-            <Col md={2} className="mb-3 d-flex align-items-end">
+            <Col md={3} className="mb-3 d-flex align-items-end">
               <Button
                 variant="outline-secondary"
                 onClick={resetFilters}
@@ -465,11 +412,10 @@ const TaskPage = () => {
                 <th>#</th>
                 <th>PO Number</th>
                 <th>Item Name</th>
-                <th>Brand Code</th>
+                <th>Specification</th>
                 <th>Batch No</th>
                 <th>Company</th>
                 <th>Priority</th>
-                <th>Due Date</th>
                 <th>Status</th>
                 <th>Quantity</th>
                 <th>Assigned By</th>
@@ -491,11 +437,7 @@ const TaskPage = () => {
                         <strong>{task.po_number || task.title}</strong>
                       </td>
                       <td>{task.item_name}</td>
-                      <td>
-                        {task.brand_code ? (
-                          <Badge bg="primary">{task.brand_code}</Badge>
-                        ) : "-"}
-                      </td>
+                      <td style={{ maxWidth: 150, fontSize: 13 }}>{task.specification || "-"}</td>
                       <td>
                         {task.batch_no ? (
                           <Badge bg="secondary">{task.batch_no}</Badge>
@@ -511,20 +453,12 @@ const TaskPage = () => {
                         </Badge>
                       </td>
                       <td>
-                        {task.dueDate ? (
-                          new Date(task.dueDate) < new Date() && task.status !== "Completed" ? (
-                            <span className="text-danger fw-bold">{task.dueDate} ⚠️</span>
-                          ) : (
-                            task.dueDate
-                          )
-                        ) : "Not set"}
-                      </td>
-                      <td>
                         <div className="d-flex align-items-center gap-1">
                           <Badge bg={
                             task.status === "Completed" && (!task.invoice_number || !task.invoice_number.trim()) ? "warning" :
                             task.status === "Completed" ? "success" :
-                            task.status === "No Stock" ? "danger" :
+                            task.status === "Rejected" || task.status === "No Stock" ? "danger" :
+                            task.status === "No Task" ? "secondary" :
                             task.status === "In Progress" ? "info" : "warning"
                           }>
                             {task.status === "Completed" && (!task.invoice_number || !task.invoice_number.trim())
@@ -562,7 +496,7 @@ const TaskPage = () => {
                 })
               ) : (
                 <tr>
-                  <td colSpan="13" className="text-center py-4">
+                  <td colSpan="12" className="text-center py-4">
                     <div className="text-muted">
                       <i className="bi bi-inbox fs-1"></i>
                       <p className="mt-2">No tasks found matching your filters.</p>
@@ -603,6 +537,8 @@ const TaskPage = () => {
                   <option value="In Progress">In Progress</option>
                   <option value="No Stock">No Stock</option>
                   <option value="Completed">Completed</option>
+                  <option value="Rejected">Rejected</option>
+                  <option value="No Task">No Task</option>
                 </Form.Select>
                 {targetStatus === "No Stock" && (
                   <Form.Text className="text-danger d-block mt-1">
@@ -700,6 +636,10 @@ const TaskPage = () => {
                           <td>{selectedViewTask.item_name}</td>
                         </tr>
                         <tr>
+                          <th className="text-muted">Specification:</th>
+                          <td>{selectedViewTask.specification || "-"}</td>
+                        </tr>
+                        <tr>
                           <th className="text-muted">Batch No:</th>
                           <td>
                             {selectedViewTask.batch_no ? (
@@ -787,7 +727,8 @@ const TaskPage = () => {
                               <td>
                                 <Badge bg={
                                   h.new_status === "Completed" ? "success" :
-                                  h.new_status === "No Stock" ? "danger" :
+                                  h.new_status === "Rejected" || h.new_status === "No Stock" ? "danger" :
+                                  h.new_status === "No Task" ? "secondary" :
                                   h.new_status === "In Progress" ? "info" : "warning"
                                 }>
                                   {h.new_status}

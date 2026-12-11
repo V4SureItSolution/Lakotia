@@ -31,15 +31,17 @@ const TaskPage = () => {
   // ✅ Status filter states
   const [statusFilter, setStatusFilter] = useState("All");
   const [priorityFilter, setPriorityFilter] = useState("All");
-  const [dateFilter, setDateFilter] = useState("All");
 
   // ✅ New states for view modal and invoice modal
   const [showViewModal, setShowViewModal] = useState(false);
   const [selectedViewTask, setSelectedViewTask] = useState(null);
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
-  const [invoiceData, setInvoiceData] = useState({
-    invoice_number: ""
-  });
+  const [invoiceData, setInvoiceData] = useState({ invoice_number: "" });
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editTask, setEditTask] = useState(null);
+  const [editFormData, setEditFormData] = useState({});
+  const [showRemarkModal, setShowRemarkModal] = useState(false);
+  const [remarkData, setRemarkData] = useState({ status: "", remark: "", taskId: null, task: null });
 
   // ✅ Logged in user info
   const loggedInUser = localStorage.getItem("username") || "Admin User";
@@ -47,10 +49,10 @@ const TaskPage = () => {
 
   // ✅ Updated form state with po_number instead of title
   const [formData, setFormData] = useState({
-    po_number: "", // ✅ Replaces title
+    po_number: "",
     description: "",
+    specification: "",
     priority: "Medium",
-    dueDate: "",
     assignedTo: "",
     quotation_id: "",
     quotation_number: "",
@@ -233,36 +235,6 @@ const TaskPage = () => {
       filtered = filtered.filter(task => task.priority === priorityFilter);
     }
     
-    // Apply date filter
-    if (dateFilter !== "All") {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      
-      const tomorrow = new Date(today);
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      
-      const weekFromNow = new Date(today);
-      weekFromNow.setDate(weekFromNow.getDate() + 7);
-      
-      filtered = filtered.filter(task => {
-        if (!task.dueDate) return false;
-        const dueDate = new Date(task.dueDate);
-        
-        switch(dateFilter) {
-          case "Today":
-            return dueDate.toDateString() === today.toDateString();
-          case "Tomorrow":
-            return dueDate.toDateString() === tomorrow.toDateString();
-          case "This Week":
-            return dueDate >= today && dueDate <= weekFromNow;
-          case "Overdue":
-            return dueDate < today;
-          default:
-            return true;
-        }
-      });
-    }
-    
     // Apply search term - UPDATED FOR PO_NUMBER
     if (searchTerm.trim() !== "") {
       const searchLower = searchTerm.toLowerCase();
@@ -283,7 +255,7 @@ const TaskPage = () => {
     
     setFilteredTasks(filtered);
     setCurrentPage(1);
-  }, [tasks, searchTerm, statusFilter, priorityFilter, dateFilter]);
+  }, [tasks, searchTerm, statusFilter, priorityFilter]);
 
   // ✅ Calculate statistics
   const taskStats = useMemo(() => {
@@ -293,13 +265,6 @@ const TaskPage = () => {
       inProgress: tasks.filter(t => t.status === "In Progress").length,
       completed: tasks.filter(t => t.status === "Completed").length,
       highPriority: tasks.filter(t => t.priority === "High").length,
-      overdue: tasks.filter(t => {
-        if (!t.dueDate) return false;
-        const dueDate = new Date(t.dueDate);
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        return dueDate < today && t.status !== "Completed";
-      }).length
     };
     return stats;
   }, [tasks]);
@@ -389,8 +354,8 @@ const TaskPage = () => {
       const taskData = {
         po_number: formData.po_number, // ✅ PO number instead of title
         description: formData.description,
+        specification: formData.specification,
         priority: formData.priority,
-        dueDate: formData.dueDate,
         assignedTo: formData.assignedTo,
         assignedBy: loggedInUser,
         assignedByEmail: loggedInEmail,
@@ -433,8 +398,8 @@ const TaskPage = () => {
       setFormData({
         po_number: "",
         description: "",
+        specification: "",
         priority: "Medium",
-        dueDate: "",
         assignedTo: "",
         quotation_id: "",
         quotation_number: "",
@@ -471,33 +436,84 @@ const TaskPage = () => {
     }
   };
 
-  // ✅ Handle Status Check Change in Task Management
+  // Handle Edit
+  const handleEditTask = (task) => {
+    setEditTask(task);
+    setEditFormData({
+      po_number: task.po_number || "",
+      description: task.description || "",
+      specification: task.specification || "",
+      priority: task.priority || "Medium",
+      assignedTo: task.assignedTo || "",
+      note: task.note || "",
+    });
+    setShowEditModal(true);
+  };
+
+  const handleEditSubmit = async () => {
+    try {
+      const res = await axios.put(`${API_URL}/${editTask.id}`, editFormData);
+      if (res.data.success) {
+        setTasks(prev => prev.map(t => t.id === editTask.id ? res.data.task : t));
+        notifyDataChange("TASK_UPDATED");
+        setShowEditModal(false);
+        alert("✅ Task updated successfully!");
+      }
+    } catch (err) {
+      alert(err.response?.data?.message || "Failed to update task");
+    }
+  };
+
+  // Handle Status Check Change - with remark modal for Completed/Rejected/No Task
   const handleStatusCheckChange = async (task, value) => {
     if (!value) return;
     if (task.is_finally_completed) {
-      alert("⚠️ This task is finally completed and locked. Status cannot be changed.");
+      alert("⚠️ This task is finally completed and locked.");
       return;
     }
+    if (value === "Completed" || value === "Rejected" || value === "No Task") {
+      setRemarkData({ status: value, remark: "", taskId: task.id, task });
+      setShowRemarkModal(true);
+      return;
+    }
+    try {
+      const res = await axios.patch(`${API_URL}/${task.id}/status`, {
+        status: value, status_check: value, is_creator_action: true, updated_by: loggedInUser
+      });
+      if (res.data && res.data.success) {
+        setTasks(prev => prev.map(t => t.id === task.id ? res.data.task : t));
+        notifyDataChange("TASK_UPDATED");
+      }
+    } catch (err) {
+      alert(err.response?.data?.message || "Failed to update status");
+    }
+  };
 
-    if (value === "Completed") {
+  const handleRemarkSubmit = async () => {
+    const { status, remark, taskId, task } = remarkData;
+    if (!remark.trim()) { alert("Please enter a remark!"); return; }
+    if (status === "Completed") {
       if (!task.invoice_number || !task.invoice_number.trim()) {
+        setShowRemarkModal(false);
         setSelectedTask(task);
         setShowInvoiceModal(true);
         return;
       }
     }
-
     try {
-      const res = await axios.patch(`${API_URL}/${task.id}/status`, {
-        status: value,
-        status_check: value,
-        is_creator_action: true,
-        updated_by: loggedInUser
+      const res = await axios.patch(`${API_URL}/${taskId}/status`, {
+        status, status_check: status, remarks: remark, is_creator_action: true, updated_by: loggedInUser
       });
       if (res.data && res.data.success) {
-        setTasks(prev => prev.map(t => t.id === task.id ? res.data.task : t));
+        const updated = res.data.task;
+        if (updated.is_finally_completed) {
+          setTasks(prev => prev.filter(t => t.id !== updated.id));
+        } else {
+          setTasks(prev => prev.map(t => t.id === updated.id ? updated : t));
+        }
         notifyDataChange("TASK_UPDATED");
-        alert(`✅ Status updated to ${value}`);
+        setShowRemarkModal(false);
+        alert(`✅ Status updated to ${status}`);
       }
     } catch (err) {
       alert(err.response?.data?.message || "Failed to update status");
@@ -557,6 +573,7 @@ const TaskPage = () => {
       const statusRes = await axios.patch(`${API_URL}/${selectedTask.id}/status`, {
         status: "Completed",
         status_check: "Completed",
+        remarks: remarkData.remark || "",
         is_creator_action: true,
         updated_by: loggedInUser
       });
@@ -573,6 +590,7 @@ const TaskPage = () => {
         }
         setShowInvoiceModal(false);
         setInvoiceData({ invoice_number: "" });
+        setRemarkData({ status: "", remark: "", taskId: null, task: null });
         setSelectedTask(null);
         notifyDataChange("TASK_UPDATED");
         alert("✅ Task is now finally completed! Moved to Admin Task Report.");
@@ -668,7 +686,6 @@ const TaskPage = () => {
   const resetFilters = () => {
     setStatusFilter("All");
     setPriorityFilter("All");
-    setDateFilter("All");
     setSearchTerm("");
   };
 
@@ -723,14 +740,6 @@ const TaskPage = () => {
             </Card.Body>
           </Card>
         </Col>
-        <Col md={2} sm={6} className="mb-3">
-          <Card className="text-center h-100 shadow-sm">
-            <Card.Body className="p-3">
-              <Card.Title className="text-danger fs-4">{taskStats.overdue}</Card.Title>
-              <Card.Text className="text-muted mb-0">Overdue</Card.Text>
-            </Card.Body>
-          </Card>
-        </Col>
       </Row>
 
       {/* ✅ Search and Filters */}
@@ -743,7 +752,7 @@ const TaskPage = () => {
                 <Form.Label className="small fw-bold">Search Tasks</Form.Label>
                 <Form.Control
                   type="text"
-                  placeholder="Search by PO number, item, brand, batch, quotation, etc..."
+                  placeholder="Search by PO number, item, batch, quotation, etc..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                 />
@@ -763,12 +772,14 @@ const TaskPage = () => {
                   <option value="In Progress">In Progress</option>
                   <option value="No Stock">No Stock</option>
                   <option value="Completed">Completed</option>
+                  <option value="Rejected">Rejected</option>
+                  <option value="No Task">No Task</option>
                 </Form.Select>
               </Form.Group>
             </Col>
             
             {/* Priority Filter */}
-            <Col md={2} className="mb-3">
+            <Col md={3} className="mb-3">
               <Form.Group controlId="priorityFilter">
                 <Form.Label className="small fw-bold">Priority</Form.Label>
                 <Form.Select
@@ -783,25 +794,8 @@ const TaskPage = () => {
               </Form.Group>
             </Col>
             
-            {/* Date Filter */}
-            <Col md={2} className="mb-3">
-              <Form.Group controlId="dateFilter">
-                <Form.Label className="small fw-bold">Due Date</Form.Label>
-                <Form.Select
-                  value={dateFilter}
-                  onChange={(e) => setDateFilter(e.target.value)}
-                >
-                  <option value="All">All Dates</option>
-                  <option value="Today">Today</option>
-                  <option value="Tomorrow">Tomorrow</option>
-                  <option value="This Week">This Week</option>
-                  <option value="Overdue">Overdue</option>
-                </Form.Select>
-              </Form.Group>
-            </Col>
-            
             {/* Reset Button */}
-            <Col md={2} className="mb-3 d-flex align-items-end">
+            <Col md={3} className="mb-3 d-flex align-items-end">
               <Button
                 variant="outline-secondary"
                 onClick={resetFilters}
@@ -821,7 +815,6 @@ const TaskPage = () => {
             <small className="text-muted">
               {statusFilter !== "All" && <span className="me-2">Status: {statusFilter}</span>}
               {priorityFilter !== "All" && <span className="me-2">Priority: {priorityFilter}</span>}
-              {dateFilter !== "All" && <span>Due: {dateFilter}</span>}
             </small>
           </div>
         </Card.Body>
@@ -845,13 +838,12 @@ const TaskPage = () => {
             <thead style={{ backgroundColor: "#ffeb99" }}>
               <tr>
                 <th>#</th>
-                <th>PO Number</th> {/* ✅ Changed from Title to PO Number */}
+                <th>PO Number</th>
                 <th>Item Name</th>
-                <th>Brand Code</th>
+                <th>Specification</th>
                 <th>Batch No</th>
                 <th>Company</th>
                 <th>Priority</th>
-                <th>Due Date</th>
                 <th>Status</th>
                 <th>Status Check</th>
                 <th>Invoice No</th>
@@ -872,47 +864,24 @@ const TaskPage = () => {
                     }
                   >
                     <td>{(currentPage - 1) * tasksPerPage + index + 1}</td>
-                    <td>
-                      <strong>{task.po_number}</strong> {/* ✅ Now showing PO Number */}
-                    </td>
+                    <td><strong>{task.po_number}</strong></td>
                     <td>{task.item_name}</td>
+                    <td style={{ maxWidth: 150, fontSize: 13 }}>{task.specification || "-"}</td>
                     <td>
-                      {task.brand_code ? (
-                        <Badge bg="primary">{task.brand_code}</Badge>
-                      ) : (
-                        "-"
-                      )}
-                    </td>
-                    <td>
-                      {task.batch_no ? (
-                        <Badge bg="secondary">{task.batch_no}</Badge>
-                      ) : (
-                        "-"
-                      )}
+                      {task.batch_no ? <Badge bg="secondary">{task.batch_no}</Badge> : "-"}
                     </td>
                     <td>{task.company_name}</td>
                     <td>
-                      <Badge bg={
-                        task.priority === "High" ? "danger" :
-                        task.priority === "Medium" ? "warning" : "secondary"
-                      }>
+                      <Badge bg={task.priority === "High" ? "danger" : task.priority === "Medium" ? "warning" : "secondary"}>
                         {task.priority}
                       </Badge>
-                    </td>
-                    <td>
-                      {task.dueDate ? (
-                        new Date(task.dueDate) < new Date() && task.status !== "Completed" ? (
-                          <span className="text-danger fw-bold">{task.dueDate} ⚠️</span>
-                        ) : (
-                          task.dueDate
-                        )
-                      ) : "-"}
                     </td>
                     <td>
                       <Badge bg={
                         task.is_finally_completed ? "success" :
                         task.status === "Completed" ? "warning" :
-                        task.status === "No Stock" ? "danger" :
+                        task.status === "Rejected" || task.status === "No Stock" ? "danger" :
+                        task.status === "No Task" ? "secondary" :
                         task.status === "In Progress" ? "info" : "warning"
                       }>
                         {task.status === "Completed" && (!task.invoice_number || !task.invoice_number.trim())
@@ -926,15 +895,15 @@ const TaskPage = () => {
                       ) : (
                         <Form.Select
                           value={task.status_check || task.status || "Pending"}
-                          onChange={(e) =>
-                            handleStatusCheckChange(task, e.target.value)
-                          }
+                          onChange={(e) => handleStatusCheckChange(task, e.target.value)}
                           size="sm"
-                          style={{ minWidth: "120px" }}
+                          style={{ minWidth: "130px" }}
                         >
                           <option value="Pending">Pending</option>
                           <option value="In Progress">In Progress</option>
                           <option value="Completed">Completed</option>
+                          <option value="Rejected">Rejected</option>
+                          <option value="No Task">No Task</option>
                         </Form.Select>
                       )}
                     </td>
@@ -948,14 +917,8 @@ const TaskPage = () => {
                     <td>{task.assignedTo}</td>
                     <td>{formatDateTime(task.createdAt)}</td>
                     <td>
-                      <Button
-                        variant="info"
-                        size="sm"
-                        onClick={() => handleViewTask(task)}
-                        className="me-1"
-                      >
-                        👁️ View
-                      </Button>
+                      <Button variant="warning" size="sm" onClick={() => handleEditTask(task)} className="me-1">✏️ Edit</Button>
+                      <Button variant="info" size="sm" onClick={() => handleViewTask(task)}>👁️ View</Button>
                     </td>
                   </tr>
                 ))
@@ -965,7 +928,7 @@ const TaskPage = () => {
                     <div className="text-muted">
                       <i className="bi bi-inbox fs-1"></i>
                       <p className="mt-2">
-                        {searchTerm || statusFilter !== "All" || priorityFilter !== "All" || dateFilter !== "All" 
+                        {searchTerm || statusFilter !== "All" || priorityFilter !== "All" 
                           ? "No tasks found matching your filters. Try adjusting your search criteria." 
                           : "No tasks found for your account."}
                       </p>
@@ -1006,29 +969,29 @@ const TaskPage = () => {
       <Modal show={showModal} onHide={() => {
         setShowModal(false);
         setFormData({
-          po_number: "",
-          description: "",
-          priority: "Medium",
-          dueDate: "",
-          assignedTo: "",
-          quotation_id: "",
-          quotation_number: "",
-          company_name: "",
-          company_address: "",
-          item_id: "",
-          item_name: "",
-          supplier_part_no: "",
-          cut_width: "",
-          length: "",
-          quantity: "",
-          brand_code: "",
-          batch_no: "",
-          mrp: "",
-          hsn_sac: "",
-          unit: "",
-          status: "Pending",
-          note: "",
-        });
+        po_number: "",
+        description: "",
+        specification: "",
+        priority: "Medium",
+        assignedTo: "",
+        quotation_id: "",
+        quotation_number: "",
+        company_name: "",
+        company_address: "",
+        item_id: "",
+        item_name: "",
+        supplier_part_no: "",
+        cut_width: "",
+        length: "",
+        quantity: "",
+        brand_code: "",
+        batch_no: "",
+        mrp: "",
+        hsn_sac: "",
+        unit: "",
+        status: "Pending",
+        note: "",
+      });
       }} centered size="lg">
         <Modal.Header closeButton>
           <Modal.Title>Create Task from Approved Items</Modal.Title>
@@ -1049,7 +1012,6 @@ const TaskPage = () => {
                   approvedItems.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.quotation_number} | {item.item_name}
-                      {item.brand_code ? ` | ${item.brand_code}` : ""}
                       {item.batch_no ? ` | Batch: ${item.batch_no}` : ""}
                       {item.quantity ? ` | Qty: ${item.quantity} ${item.unit || ''}` : ""}
                     </option>
@@ -1083,7 +1045,6 @@ const TaskPage = () => {
                       <p><strong>Quotation No:</strong> {formData.quotation_number}</p>
                       <p><strong>Company:</strong> {formData.company_name}</p>
                       <p><strong>Item Name:</strong> {formData.item_name}</p>
-                      <p><strong>Brand Code:</strong> {formData.brand_code || "N/A"}</p>
                       <p><strong>Batch No:</strong> {formData.batch_no || "N/A"}</p>
                     </div>
                     <div className="col-md-6">
@@ -1119,6 +1080,18 @@ const TaskPage = () => {
                 </Form.Group>
 
                 <Form.Group className="mb-3">
+                  <Form.Label>Specification (Optional)</Form.Label>
+                  <Form.Control
+                    as="textarea"
+                    rows={2}
+                    name="specification"
+                    value={formData.specification || ""}
+                    onChange={handleChange}
+                    placeholder="Enter specification details..."
+                  />
+                </Form.Group>
+
+                <Form.Group className="mb-3">
                   <Form.Label>Additional Description (Optional)</Form.Label>
                   <Form.Control
                     as="textarea"
@@ -1148,27 +1121,13 @@ const TaskPage = () => {
                 </Form.Group>
 
                 <div className="row">
-                  <div className="col-md-6 mb-3">
+                  <div className="col-md-12 mb-3">
                     <Form.Label>Priority</Form.Label>
-                    <Form.Select
-                      name="priority"
-                      value={formData.priority}
-                      onChange={handleChange}
-                    >
+                    <Form.Select name="priority" value={formData.priority} onChange={handleChange}>
                       <option>High</option>
                       <option>Medium</option>
                       <option>Low</option>
                     </Form.Select>
-                  </div>
-
-                  <div className="col-md-6 mb-3">
-                    <Form.Label>Due Date</Form.Label>
-                    <Form.Control
-                      type="date"
-                      name="dueDate"
-                      value={formData.dueDate}
-                      onChange={handleChange}
-                    />
                   </div>
                 </div>
 
@@ -1244,6 +1203,10 @@ const TaskPage = () => {
                           <td>{selectedViewTask.description || "-"}</td>
                         </tr>
                         <tr>
+                          <th className="text-muted">Specification:</th>
+                          <td>{selectedViewTask.specification || "-"}</td>
+                        </tr>
+                        <tr>
                           <th className="text-muted">Status:</th>
                           <td>
                             <Badge bg={
@@ -1264,10 +1227,6 @@ const TaskPage = () => {
                               {selectedViewTask.priority}
                             </Badge>
                           </td>
-                        </tr>
-                        <tr>
-                          <th className="text-muted">Due Date:</th>
-                          <td>{selectedViewTask.dueDate || "-"}</td>
                         </tr>
                         <tr>
                           <th className="text-muted">Assigned To:</th>
@@ -1346,14 +1305,6 @@ const TaskPage = () => {
                           <td>{selectedViewTask.item_name}</td>
                         </tr>
                         <tr>
-                          <th className="text-muted">Brand Code:</th>
-                          <td>
-                            {selectedViewTask.brand_code ? (
-                              <Badge bg="primary">{selectedViewTask.brand_code}</Badge>
-                            ) : "-"}
-                          </td>
-                        </tr>
-                        <tr>
                           <th className="text-muted">Batch No:</th>
                           <td>
                             {selectedViewTask.batch_no ? (
@@ -1383,6 +1334,8 @@ const TaskPage = () => {
                             {selectedViewTask.status_check ? (
                               <Badge bg={
                                 selectedViewTask.status_check === "Completed" ? "success" :
+                                selectedViewTask.status_check === "Rejected" ? "danger" :
+                                selectedViewTask.status_check === "No Task" ? "secondary" :
                                 selectedViewTask.status_check === "Rework" ? "warning" : "secondary"
                               }>
                                 {selectedViewTask.status_check}
@@ -1467,7 +1420,8 @@ const TaskPage = () => {
                               <td>
                                 <Badge bg={
                                   h.new_status === "Completed" ? "success" :
-                                  h.new_status === "No Stock" ? "danger" :
+                                  h.new_status === "Rejected" || h.new_status === "No Stock" ? "danger" :
+                                  h.new_status === "No Task" ? "secondary" :
                                   h.new_status === "In Progress" ? "info" : "warning"
                                 }>
                                   {h.new_status}
@@ -1491,6 +1445,81 @@ const TaskPage = () => {
         <Modal.Footer>
           <Button variant="secondary" onClick={() => setShowViewModal(false)}>
             Close
+          </Button>
+        </Modal.Footer>
+      </Modal>
+
+      {/* Edit Task Modal */}
+      <Modal show={showEditModal} onHide={() => setShowEditModal(false)} centered size="lg">
+        <Modal.Header closeButton>
+          <Modal.Title>✏️ Edit Task</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <Form.Group className="mb-3">
+            <Form.Label>PO Number</Form.Label>
+            <Form.Control type="text" value={editFormData.po_number || ""} onChange={e => setEditFormData(p => ({ ...p, po_number: e.target.value }))} />
+          </Form.Group>
+          <Form.Group className="mb-3">
+            <Form.Label>Specification</Form.Label>
+            <Form.Control as="textarea" rows={2} value={editFormData.specification || ""} onChange={e => setEditFormData(p => ({ ...p, specification: e.target.value }))} placeholder="Enter specification..." />
+          </Form.Group>
+          <Form.Group className="mb-3">
+            <Form.Label>Description</Form.Label>
+            <Form.Control as="textarea" rows={2} value={editFormData.description || ""} onChange={e => setEditFormData(p => ({ ...p, description: e.target.value }))} />
+          </Form.Group>
+          <Form.Group className="mb-3">
+            <Form.Label>Priority</Form.Label>
+            <Form.Select value={editFormData.priority || "Medium"} onChange={e => setEditFormData(p => ({ ...p, priority: e.target.value }))}>
+              <option>High</option>
+              <option>Medium</option>
+              <option>Low</option>
+            </Form.Select>
+          </Form.Group>
+          <Form.Group className="mb-3">
+            <Form.Label>Assign To</Form.Label>
+            <Form.Select value={editFormData.assignedTo || ""} onChange={e => setEditFormData(p => ({ ...p, assignedTo: e.target.value }))}>
+              <option value="">-- Select Employee --</option>
+              {users.map(u => <option key={u.id} value={u.email}>{u.name} ({u.email})</option>)}
+            </Form.Select>
+          </Form.Group>
+          <Form.Group className="mb-3">
+            <Form.Label>Note</Form.Label>
+            <Form.Control as="textarea" rows={2} value={editFormData.note || ""} onChange={e => setEditFormData(p => ({ ...p, note: e.target.value }))} />
+          </Form.Group>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={() => setShowEditModal(false)}>Cancel</Button>
+          <Button variant="warning" onClick={handleEditSubmit}>Update Task</Button>
+        </Modal.Footer>
+      </Modal>
+
+      {/* Remark Modal for Completed / Rejected / No Task */}
+      <Modal show={showRemarkModal} onHide={() => setShowRemarkModal(false)} centered>
+        <Modal.Header closeButton>
+          <Modal.Title>📝 Add Remark — {remarkData.status}</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <Alert variant={remarkData.status === "Completed" ? "success" : remarkData.status === "Rejected" ? "danger" : "warning"}>
+            Changing status to <strong>{remarkData.status}</strong>. Please add a remark.
+          </Alert>
+          <Form.Group>
+            <Form.Label>Remark *</Form.Label>
+            <Form.Control
+              as="textarea"
+              rows={3}
+              value={remarkData.remark}
+              onChange={e => setRemarkData(p => ({ ...p, remark: e.target.value }))}
+              placeholder={`Enter remark for ${remarkData.status}...`}
+            />
+          </Form.Group>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={() => setShowRemarkModal(false)}>Cancel</Button>
+          <Button
+            variant={remarkData.status === "Completed" ? "success" : remarkData.status === "Rejected" ? "danger" : "warning"}
+            onClick={handleRemarkSubmit}
+          >
+            Confirm {remarkData.status}
           </Button>
         </Modal.Footer>
       </Modal>
@@ -1540,7 +1569,6 @@ const TaskPage = () => {
                 <strong>PO Number:</strong> {selectedTask.po_number}
                 <br />
                 <strong>Item:</strong> {selectedTask.item_name}
-                {selectedTask.brand_code && <><br /><strong>Brand:</strong> {selectedTask.brand_code}</>}
                 {selectedTask.batch_no && <><br /><strong>Batch:</strong> {selectedTask.batch_no}</>}
                 <br />
                 <strong>Quantity:</strong> {selectedTask.quantity}

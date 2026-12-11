@@ -11,6 +11,7 @@ class Task(db.Model):
     po_number = db.Column(db.String(100), nullable=False, default="")  # Added default=""
     
     description = db.Column(db.Text)
+    specification = db.Column(db.Text)
     priority = db.Column(db.String(20), default="Medium")
     dueDate = db.Column(db.String(50))
     assignedTo = db.Column(db.String(100))

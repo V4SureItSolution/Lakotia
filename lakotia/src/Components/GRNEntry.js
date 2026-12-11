@@ -121,54 +121,28 @@ const GRNEntry = () => {
     }
   };
 
-  // Split a quantity into individual unit quantities (e.g. 3 -> [1, 1, 1], 2.5 -> [1, 1, 0.5])
-  const splitQuantityUnits = (qty) => {
-    const num = Number(qty);
-    if (!num || isNaN(num) || num <= 0) return [];
-    const whole = Math.floor(num);
-    const remainder = Number((num - whole).toFixed(4));
-    const units = Array(whole).fill(1);
-    if (remainder > 0) {
-      units.push(remainder);
-    }
-    return units;
-  };
-
-  // Assign a unique batch code for every individual quantity across all rows
-  const assignBatchCodesToItems = (itemsList, existingCodes = existingBatchCodes) => {
+  // Helper to generate a guaranteed unique batch code for each item
+  const generateUniqueBatchCode = (brand, usedCodesSet = new Set()) => {
+    const brandPrefix = (brand || "GEN").slice(0, 3).toUpperCase();
     const cleanDate = todayDate.replace(/-/g, "");
-    const usedCodes = new Set();
-    const nextSeqByPrefix = {};
-
-    return itemsList.map((item) => {
-      const brandPrefix = (item.brand || "GEN").slice(0, 3).toUpperCase();
-      const unitQuantities = splitQuantityUnits(item.received_quantity);
-      const batchCodes = [];
-
-      if (item.selected && unitQuantities.length > 0) {
-        let seq = nextSeqByPrefix[brandPrefix] || 1;
-        for (let i = 0; i < unitQuantities.length; i++) {
-          let candidate = "";
-          while (true) {
-            const seqStr = String(seq).padStart(3, "0");
-            candidate = `${brandPrefix}-${cleanDate}-${seqStr}`;
-            seq++;
-            if (!existingCodes.has(candidate) && !usedCodes.has(candidate)) {
-              usedCodes.add(candidate);
-              break;
-            }
-          }
-          batchCodes.push(candidate);
-        }
-        nextSeqByPrefix[brandPrefix] = seq;
+    let seq = 1;
+    while (true) {
+      const seqStr = String(seq).padStart(3, "0");
+      const candidate = `${brandPrefix}-${cleanDate}-${seqStr}`;
+      if (!existingBatchCodes.has(candidate) && !usedCodesSet.has(candidate)) {
+        usedCodesSet.add(candidate);
+        return candidate;
       }
-
-      return {
-        ...item,
-        batch_codes: batchCodes,
-        batch_code: batchCodes[0] || "",
-      };
-    });
+      seq++;
+      if (seq > 999) {
+        const randSuffix = Math.floor(1000 + Math.random() * 9000);
+        const fallback = `${brandPrefix}-${cleanDate}-${randSuffix}`;
+        if (!existingBatchCodes.has(fallback) && !usedCodesSet.has(fallback)) {
+          usedCodesSet.add(fallback);
+          return fallback;
+        }
+      }
+    }
   };
 
   // Handle Company Selection
@@ -200,11 +174,13 @@ const GRNEntry = () => {
       setSelectedPoNumber(primaryPO.po_number);
       setSelectedPO(primaryPO);
 
+      const usedCodes = new Set();
       const allItems = [];
       companyPOs.forEach((po) => {
-        (po.items || []).forEach((item) => {
+        (po.items || []).forEach((item, idx) => {
           const balance = Number(item.balance_qty) || 0;
           const poRate = Number(item.po_rate) || 0;
+          const batchCode = generateUniqueBatchCode(item.brand, usedCodes);
           allItems.push({
             selected: balance > 0,
             item_name: item.item_name,
@@ -223,15 +199,14 @@ const GRNEntry = () => {
             invoice_quantity: balance,
             received_quantity: balance,
             invoice_rate: poRate,
-            batch_code: "",
-            batch_codes: [],
+            batch_code: batchCode,
             transport_charges: 0,
             other_expense: 0,
             remarks: "",
           });
         });
       });
-      setItems(assignBatchCodesToItems(allItems));
+      setItems(allItems);
       return;
     }
 
@@ -248,6 +223,8 @@ const GRNEntry = () => {
     const raw = targetItem.item;
     const balance = Number(raw.balance_qty) || 0;
     const poRate = Number(raw.po_rate) || 0;
+    const usedCodes = new Set();
+    const batchCode = generateUniqueBatchCode(raw.brand, usedCodes);
 
     const singleItem = {
       selected: true,
@@ -269,14 +246,13 @@ const GRNEntry = () => {
       invoice_quantity: balance,
       received_quantity: balance,
       invoice_rate: poRate,
-      batch_code: "",
-      batch_codes: [],
+      batch_code: batchCode,
       transport_charges: 0,
       other_expense: 0,
       remarks: "",
     };
 
-    setItems(assignBatchCodesToItems([singleItem]));
+    setItems([singleItem]);
   };
 
   // 3. Handle item changes
@@ -284,9 +260,6 @@ const GRNEntry = () => {
     setItems((prev) => {
       const updated = [...prev];
       updated[index] = { ...updated[index], [field]: value };
-      if (field === "received_quantity") {
-        return assignBatchCodesToItems(updated);
-      }
       return updated;
     });
   };
@@ -299,7 +272,7 @@ const GRNEntry = () => {
         ...updated[index],
         selected: !updated[index].selected,
       };
-      return assignBatchCodesToItems(updated);
+      return updated;
     });
   };
 
@@ -332,11 +305,6 @@ const GRNEntry = () => {
       return;
     }
 
-    if (!invoiceNumber.trim()) {
-      toast.error("Supplier Invoice Number is required!");
-      return;
-    }
-
     if (selectedItems.length === 0) {
       toast.error("Please select at least one item to receive!");
       return;
@@ -355,30 +323,16 @@ const GRNEntry = () => {
         );
         if (!confirmOver) return;
       }
-      const expectedUnits = splitQuantityUnits(rQty).length;
-      const itemBatchCodes = Array.isArray(item.batch_codes) && item.batch_codes.length > 0
-        ? item.batch_codes.map((bc) => bc?.trim()).filter(Boolean)
-        : item.batch_code?.trim()
-          ? [item.batch_code.trim()]
-          : [];
-      if (itemBatchCodes.length !== expectedUnits) {
-        toast.error(
-          `Expected ${expectedUnits} unique batch code(s) for "${item.item_name}", got ${itemBatchCodes.length}!`
-        );
+      if (!item.batch_code || !item.batch_code.trim()) {
+        toast.error(`Batch Code is required for "${item.item_name}"!`);
         return;
       }
     }
 
-    // Verify all submitted units across all items have unique batch codes
-    const batchCodes = selectedItems.flatMap((i) =>
-      Array.isArray(i.batch_codes) && i.batch_codes.length > 0
-        ? i.batch_codes.map((bc) => bc?.trim()).filter(Boolean)
-        : i.batch_code?.trim()
-          ? [i.batch_code.trim()]
-          : []
-    );
+    // Verify all submitted items have unique batch codes
+    const batchCodes = selectedItems.map((i) => i.batch_code?.trim()).filter(Boolean);
     if (new Set(batchCodes).size !== batchCodes.length) {
-      toast.error("Duplicate batch codes detected! Every individual quantity must have a unique batch code.");
+      toast.error("Duplicate batch codes detected! Every item must have a unique batch code.");
       return;
     }
 
@@ -388,7 +342,7 @@ const GRNEntry = () => {
         po_number: selectedPO.po_number,
         po_date: selectedPO.po_date,
         company_name: selectedPO.company_name,
-        invoice_number: invoiceNumber.trim(),
+        invoice_number: invoiceNumber.trim() || undefined,
         invoice_date: invoiceDate,
         transport_charges: Number(transportCharges) || 0,
         other_expense: Number(otherExpense) || 0,
@@ -408,8 +362,7 @@ const GRNEntry = () => {
           received_quantity: Number(item.received_quantity),
           po_rate: Number(item.po_rate),
           invoice_rate: Number(item.invoice_rate) || item.po_rate,
-          batch_code: (item.batch_codes?.[0] || item.batch_code || "").trim(),
-          batch_codes: (item.batch_codes || []).map((bc) => bc.trim()),
+          batch_code: item.batch_code.trim(),
           transport_charges: Number(item.transport_charges) || 0,
           other_expense: Number(item.other_expense) || 0,
           remarks: item.remarks || generalRemarks,
@@ -650,14 +603,13 @@ const GRNEntry = () => {
                 <Col md={3}>
                   <Form.Group>
                     <Form.Label className="fw-semibold">
-                      Supplier Invoice No <span className="text-danger">*</span>
+                      Supplier Invoice No (Optional)
                     </Form.Label>
                     <Form.Control
                       type="text"
-                      placeholder="Enter supplier invoice number"
+                      placeholder="Auto-generated if blank"
                       value={invoiceNumber}
                       onChange={(e) => setInvoiceNumber(e.target.value)}
-                      required
                     />
                   </Form.Group>
                 </Col>
@@ -776,10 +728,10 @@ const GRNEntry = () => {
                         <br />
                         <small className="text-primary">(To be filled)</small>
                       </th>
-                      <th style={{ width: "220px" }}>
-                        Batch Code(s)
+                      <th style={{ width: "170px" }}>
+                        Batch Code
                         <br />
-                        <small className="text-muted">(1 Unique Code / Qty)</small>
+                        <small className="text-muted">(Auto Generated)</small>
                       </th>
                       <th style={{ width: "140px" }}>
                         Remarks
@@ -910,95 +862,32 @@ const GRNEntry = () => {
                             />
                           </td>
 
-                          {/* Batch Code(s) (1 Unique Code per Individual Quantity, Non-editable) */}
+                          {/* Batch Code (Auto generated, Unique, Non-editable) */}
                           <td>
-                            {(() => {
-                              const codes =
-                                Array.isArray(item.batch_codes) && item.batch_codes.length > 0
-                                  ? item.batch_codes
-                                  : item.batch_code
-                                    ? [item.batch_code]
-                                    : [];
-                              if (codes.length === 0) {
-                                return (
-                                  <small className="text-muted">Enter Qty &gt; 0</small>
-                                );
-                              }
-                              if (codes.length === 1) {
-                                return (
-                                  <InputGroup size="sm">
-                                    <Form.Control
-                                      type="text"
-                                      readOnly
-                                      value={codes[0]}
-                                      placeholder="Auto Batch Code"
-                                      className="font-monospace text-center fw-bold text-dark"
-                                      style={{ backgroundColor: "#e9ecef", cursor: "not-allowed" }}
-                                      title="Batch code is auto-generated and unique for each unit. Editing is disabled."
-                                    />
-                                    <Button
-                                      variant="outline-secondary"
-                                      title="Copy Batch Code"
-                                      onClick={() => {
-                                        navigator.clipboard.writeText(codes[0]);
-                                        toast.info(`Copied: ${codes[0]}`);
-                                      }}
-                                    >
-                                      <FaCopy />
-                                    </Button>
-                                  </InputGroup>
-                                );
-                              }
-                              return (
-                                <div>
-                                  <div className="d-flex justify-content-between align-items-center mb-1">
-                                    <Badge bg="info" text="dark">
-                                      {codes.length} Unique Codes
-                                    </Badge>
-                                    <Button
-                                      variant="outline-secondary"
-                                      size="sm"
-                                      className="py-0 px-1"
-                                      title="Copy All Batch Codes"
-                                      onClick={() => {
-                                        navigator.clipboard.writeText(codes.join(", "));
-                                        toast.info(`Copied ${codes.length} batch codes`);
-                                      }}
-                                    >
-                                      <FaCopy size={11} />
-                                    </Button>
-                                  </div>
-                                  <div style={{ maxHeight: "110px", overflowY: "auto" }}>
-                                    {codes.map((code, codeIdx) => (
-                                      <InputGroup size="sm" className="mb-1" key={code}>
-                                        <InputGroup.Text className="px-1 text-muted">
-                                          #{codeIdx + 1}
-                                        </InputGroup.Text>
-                                        <Form.Control
-                                          type="text"
-                                          readOnly
-                                          value={code}
-                                          className="font-monospace text-center fw-bold text-dark py-0"
-                                          style={{ backgroundColor: "#e9ecef", cursor: "not-allowed", fontSize: "0.75rem" }}
-                                          title="Batch code is auto-generated and unique for each unit. Editing is disabled."
-                                        />
-                                        <Button
-                                          variant="outline-secondary"
-                                          className="py-0 px-1"
-                                          title={`Copy ${code}`}
-                                          onClick={() => {
-                                            navigator.clipboard.writeText(code);
-                                            toast.info(`Copied: ${code}`);
-                                          }}
-                                        >
-                                          <FaCopy size={11} />
-                                        </Button>
-                                      </InputGroup>
-                                    ))}
-                                  </div>
-                                </div>
-                              );
-                            })()}
+                            <InputGroup size="sm">
+                              <Form.Control
+                                type="text"
+                                readOnly
+                                value={item.batch_code}
+                                placeholder="Auto Batch Code"
+                                className="font-monospace text-center fw-bold text-dark"
+                                style={{ backgroundColor: "#e9ecef", cursor: "not-allowed" }}
+                                title="Batch code is auto-generated and unique for each item. Editing is disabled."
+                              />
+                              <Button
+                                variant="outline-secondary"
+                                title="Copy Batch Code"
+                                disabled={!item.batch_code}
+                                onClick={() => {
+                                  if (item.batch_code) {
+                                    navigator.clipboard.writeText(item.batch_code);
+                                    toast.info(`Copied: ${item.batch_code}`);
+                                  }
+                                }}
+                              >
+                                <FaCopy />
+                              </Button>
+                            </InputGroup>
                           </td>
 
                           {/* Remarks (To be filled) */}
@@ -1108,72 +997,6 @@ const GRNEntry = () => {
           </div>
         )}
       </Form>
-
-      {/* Batch Code Summary Table */}
-      {selectedItems.length > 0 && (
-        <Card className="shadow-sm border-0 mt-4">
-          <Card.Header className="bg-secondary text-white py-2 fw-semibold">
-            <FaBarcode className="me-2" /> Quantity & Batch Code Details
-          </Card.Header>
-          <Card.Body className="p-0">
-            <div className="table-responsive">
-              <Table bordered hover className="align-middle mb-0 text-center">
-                <thead className="table-dark">
-                  <tr>
-                    <th>#</th>
-                    <th>Item Name</th>
-                    <th>Unit No.</th>
-                    <th>Quantity</th>
-                    <th>Batch Code</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selectedItems.flatMap((item) => {
-                    const codes =
-                      Array.isArray(item.batch_codes) && item.batch_codes.length > 0
-                        ? item.batch_codes
-                        : item.batch_code
-                        ? [item.batch_code]
-                        : [];
-                    const units = splitQuantityUnits(item.received_quantity);
-                    return units.map((qty, i) => ({
-                      item_name: item.item_name,
-                      unit_no: i + 1,
-                      qty,
-                      code: codes[i] || "-",
-                      key: `${item.item_name}-${i}`,
-                    }));
-                  }).map((row, idx) => (
-                    <tr key={row.key}>
-                      <td>{idx + 1}</td>
-                      <td className="text-start fw-semibold text-primary">{row.item_name}</td>
-                      <td>{row.unit_no}</td>
-                      <td>
-                        <Badge bg="info" text="dark">{row.qty}</Badge>
-                      </td>
-                      <td>
-                        <span className="font-monospace fw-bold">{row.code}</span>
-                        <Button
-                          variant="link"
-                          size="sm"
-                          className="py-0 ms-1"
-                          title="Copy"
-                          onClick={() => {
-                            navigator.clipboard.writeText(row.code);
-                            toast.info(`Copied: ${row.code}`);
-                          }}
-                        >
-                          <FaCopy size={12} />
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
-            </div>
-          </Card.Body>
-        </Card>
-      )}
     </Container>
   );
 };

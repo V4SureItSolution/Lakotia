@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build / Distribution
+build/
+dist/
+*.egg-info/
+
+# Python / Virtualenv
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+venv_new/
+instance/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment & Logs
+.env
+.env.*
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS / Misc
+.DS_Store
+Thumbs.db
+po_list.txt
+po_debug_output.txt
