@@ -26,6 +26,7 @@ class Employee(db.Model):
 
     # ✅ Changed from Boolean → String (for dropdown like "ESI", "PF", "Both", "None")
     esiPfStatus = db.Column(db.String(20), nullable=True)
+    salary = db.Column(db.Float, nullable=True, default=0.0)
 
     createdBy = db.Column(db.String(120), nullable=True)
     createdAt = db.Column(db.DateTime, default=datetime.utcnow)
@@ -52,6 +53,7 @@ class Employee(db.Model):
             "panAttachment": self.panAttachment,
             "aadharAttachment": self.aadharAttachment,
             "esiPfStatus": self.esiPfStatus,
+            "salary": self.salary if self.salary is not None else 0,
             "createdBy": self.createdBy,
             "createdAt": self.createdAt.strftime("%Y-%m-%d %H:%M:%S") if self.createdAt else None
         }

@@ -573,9 +573,7 @@ const Attendance = () => {
                         height="100%"
                         style={{ border: 0, borderRadius: "10px" }}
                         loading="lazy"
-                        allowFullScreen
-                        referrerPolicy="no-referrer-when-downgrade"
-                        src={`https://maps.google.com/maps?q=${activeLoc.lat},${activeLoc.lon}&z=17&output=embed`}
+                        src={`https://www.openstreetmap.org/export/embed.html?bbox=${activeLoc.lon - 0.005},${activeLoc.lat - 0.005},${activeLoc.lon + 0.005},${activeLoc.lat + 0.005}&layer=mapnik&marker=${activeLoc.lat},${activeLoc.lon}`}
                       ></iframe>
                     </div>
                   </>

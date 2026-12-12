@@ -101,8 +101,12 @@ def add_employee():
         password = request.form.get("password")
         createdBy = request.form.get("createdBy")
 
-        # ✅ Now esiPfStatus will be a string (like "ESI", "PF", "Both", "None")
-        esiPfStatus = request.form.get("esiPfStatus")
+        esiPfStatus = request.form.get("esiPfStatus") or None
+        raw_salary = request.form.get("salary")
+        try:
+            salary = float(raw_salary) if raw_salary not in (None, "", "null") else 0.0
+        except (TypeError, ValueError):
+            salary = 0.0
 
         # 📂 File uploads
         photo = request.files.get("photo")
@@ -149,6 +153,7 @@ def add_employee():
             panAttachment=pan_filename,
             aadharAttachment=aadhar_filename,
             esiPfStatus=esiPfStatus,
+            salary=salary,
             createdBy=createdBy,
         )
 
@@ -223,6 +228,12 @@ def update_employee(id):
         emp.altContact = request.form.get("altContact", emp.altContact)
         emp.pan = request.form.get("pan", emp.pan)
         emp.aadhar = request.form.get("aadhar", emp.aadhar)
+        if "salary" in request.form:
+            raw_salary = request.form.get("salary")
+            try:
+                emp.salary = float(raw_salary) if raw_salary not in (None, "", "null") else 0.0
+            except (TypeError, ValueError):
+                pass
         
         # Only update password if provided
         new_password = request.form.get("password")

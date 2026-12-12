@@ -62,6 +62,8 @@ const StockSoldPage = () => {
   const [loadingStock, setLoadingStock] = useState(false);
   const [showItemDropdown, setShowItemDropdown] = useState(false);
   const [selectedStockItem, setSelectedStockItem] = useState(null);
+  const [lastSoldInfo, setLastSoldInfo] = useState(null);
+  const [loadingLastSold, setLoadingLastSold] = useState(false);
   const [deductingId, setDeductingId] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -93,6 +95,48 @@ const StockSoldPage = () => {
     } finally {
       setLoadingStock(false);
     }
+  };
+
+  const fetchLastSoldInfo = async (itemName) => {
+    if (!itemName) { setLastSoldInfo(null); return; }
+    setLoadingLastSold(true);
+    try {
+      const res = await axios.get(`${API_STOCK_SOLD}/all`);
+      if (res.data.success) {
+        const records = res.data.data.filter(
+          (r) => (r.item_name || "").toLowerCase() === itemName.toLowerCase()
+        );
+        if (records.length === 0) {
+          setLastSoldInfo({ found: false, itemName });
+        } else {
+          // Find most recent sold record
+          const sorted = records.sort((a, b) => {
+            const da = new Date(a.sold_date || a.date || 0);
+            const db = new Date(b.sold_date || b.date || 0);
+            return db - da;
+          });
+          const latest = sorted[0];
+          const soldDate = new Date(latest.sold_date || latest.date);
+          const today = new Date();
+          today.setHours(0, 0, 0, 0);
+          soldDate.setHours(0, 0, 0, 0);
+          const diffDays = Math.floor((today - soldDate) / (1000 * 60 * 60 * 24));
+          setLastSoldInfo({
+            found: true,
+            itemName,
+            daysAgo: diffDays,
+            soldDate: latest.sold_date || latest.date,
+            customer: latest.customer_name || "-",
+            quantity: latest.quantity || latest.sold_qty || "-",
+            unit: latest.unit || "",
+            totalRecords: records.length,
+          });
+        }
+      }
+    } catch {
+      setLastSoldInfo(null);
+    }
+    setLoadingLastSold(false);
   };
 
   useEffect(() => {
@@ -445,6 +489,7 @@ const StockSoldPage = () => {
     });
     setSelectedStockItem(null);
     setShowItemDropdown(false);
+    setLastSoldInfo(null);
   };
 
   // Updated openSaveModal to pre-fill data from selected item
@@ -531,6 +576,8 @@ const StockSoldPage = () => {
       length: stockItem.length || "",
       width: stockItem.width || ""
     }));
+    // Fetch last sold info for selected item
+    fetchLastSoldInfo(stockItem.item_name);
   };
 
   const handleDeductSingleRecord = async (record) => {

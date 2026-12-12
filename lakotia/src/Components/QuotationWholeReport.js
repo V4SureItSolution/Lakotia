@@ -360,7 +360,7 @@ export default function QuotationModal() {
     
     const taxSummary = {};
     items.forEach(item => {
-      const taxRate = item.tax_rate || 18;
+      const taxRate = (item.tax_rate !== undefined && item.tax_rate !== null && item.tax_rate !== "") ? Number(item.tax_rate) : 18;
       const taxAmount = item.tax_amount || 0;
       if (!taxSummary[taxRate]) {
         taxSummary[taxRate] = 0;
@@ -495,7 +495,7 @@ export default function QuotationModal() {
                       <td>₹${(item.price_per_unit || 0).toFixed(2)}</td>
                       <td>₹${(item.mrp || item.price_per_unit || 0).toFixed(2)}</td>
                       <td>₹${(item.buy_price || 0).toFixed(2)}</td>
-                      <td>${item.tax_rate || 18}%</td>
+                      <td>${(item.tax_rate !== undefined && item.tax_rate !== null && item.tax_rate !== "") ? item.tax_rate : 18}%</td>
                       <td><strong>₹${(item.amount_after_discount || 0).toFixed(2)}</strong></td>
                       <td>
                         <span class="badge bg-${statusBadge}">
@@ -1190,7 +1190,7 @@ export default function QuotationModal() {
                       <td>₹{(item.price_per_unit || 0).toFixed(2)}</td>
                       <td>₹{(item.mrp || item.price_per_unit || 0).toFixed(2)}</td>
                       <td><strong className="text-success">₹{(item.buy_price || 0).toFixed(2)}</strong></td>
-                      <td>{item.tax_rate || 18}%</td>
+                      <td>{(item.tax_rate !== undefined && item.tax_rate !== null && item.tax_rate !== "") ? item.tax_rate : 18}%</td>
                       <td><strong>₹{(item.amount_after_discount || 0).toFixed(2)}</strong></td>
                       <td>
                         <Badge bg={getStatusBadgeColor(item.sales_order_item_status || "not_created")}>
@@ -1224,7 +1224,7 @@ export default function QuotationModal() {
                       {(() => {
                         const taxSummary = {};
                         (selectedQuotation.items || []).forEach(item => {
-                          const taxRate = item.tax_rate || 18;
+                          const taxRate = (item.tax_rate !== undefined && item.tax_rate !== null && item.tax_rate !== "") ? Number(item.tax_rate) : 18;
                           const taxAmount = item.tax_amount || 0;
                           if (!taxSummary[taxRate]) {
                             taxSummary[taxRate] = 0;

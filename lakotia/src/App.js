@@ -219,7 +219,7 @@ function AppContent({
               style={{
                 ...styles.mainContent,
                 // On desktop: add margin when sidebar is open
-                marginLeft: !isMobile && sidebarOpen ? "280px" : "0",
+                marginLeft: !isMobile && sidebarOpen ? "225px" : "0",
                 opacity: 1,
                 pointerEvents: "auto",
                 transition: "margin-left 0.3s ease, opacity 0.3s ease",

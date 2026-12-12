@@ -83,34 +83,25 @@ import {
 } from "react-icons/fa";
 import { Link, useLocation } from "react-router-dom";
 
-// ⭐ Master Module List - Grouped by Category (6-7 main categories)
+// ⭐ Master Module List - Grouped by Category
 export const menuItems = [
   // ========== DASHBOARD ==========
   {
     category: "Dashboard",
     items: [
       { name: "Dashboard", icon: <FaHome />, path: "/dashboard" },
-      { name: "Customer Dashboard", icon: <FaChartPie />, path: "/company-dashboard" },
-      { name: "Admin Dashboard", icon: <FaUserShield />, path: "/dashboardsetter" },
     ]
   },
 
-  // ========== COMPANY MASTER ==========
+  // ========== REPORTS ==========
   {
-    category: "Partner Masters",
+    category: "Reports",
     items: [
-      { name: "Partners", icon: <FaBuilding />, path: "/companies" },
-    ]
-  },
-
-  // ========== USER & SYSTEM ==========
-  {
-    category: "User & System",
-    items: [
-      { name: "Departments", icon: <FaSitemap />, path: "/departments" },
-      { name: "Designations", icon: <FaUserTag />, path: "/designations" },
-      { name: "Employees", icon: <FaUserTie />, path: "/employees" },
-      { name: "User Types", icon: <FaUserCog />, path: "/user-types" }
+      { name: "Admin Visit Report", icon: <FaClipboardCheck />, path: "/AdminVisitReport" },
+      { name: "Quotation Report", icon: <FaFileInvoiceDollar />, path: "/QuotationWholeReport" },
+      { name: "Quotation Approval", icon: <FaThumbsUp />, path: "/quotationreport" },
+      { name: "Enquiry Report", icon: <FaRegFileAlt />, path: "/enquiryreport" },
+      { name: "Order Delivery", icon: <FaFileExport />, path: "/orderdelivered" },
     ]
   },
 
@@ -119,68 +110,73 @@ export const menuItems = [
     category: "Attendance",
     items: [
       { name: "Attendance", icon: <FaUserClock />, path: "/attendance" },
-      { name: "Admin Attendance", icon: <FaUserCheck />, path: "/AdminAttendance" },
+      { name: "Loan", icon: <FaCoins />, path: "/Loan" },
     ]
   },
 
-  // ========== REPORTS ==========
+  // ========== TASK ==========
   {
-    category: "Reports",
-    items: [
-      { name: "Attendance Report", icon: <FaRegCalendarCheck />, path: "/reports/attendance" },
-      { name: "Visit Reports", icon: <FaRoute />, path: "/reports/visit" },
-      { name: "Admin Visit Reports", icon: <FaClipboardCheck />, path: "/reports/admin-visit" },
-    ]
-  },
-
-  // ========== TASK MANAGEMENT ==========
-  {
-    category: "Task Management",
+    category: "Task",
     items: [
       { name: "Task", icon: <FaTasks />, path: "/Task" },
       { name: "Admin Task", icon: <FaClipboardList />, path: "/AdminTask" },
-      { name: "Task Status", icon: <FaCheckCircle />, path: "/TaskStatus" }
+      { name: "Task Status", icon: <FaCheckCircle />, path: "/TaskStatus" },
     ]
   },
 
-  // ========== LABOUR MANAGEMENT ==========
+  // ========== QUOTATION ==========
   {
-    category: "Labour Management",
+    category: "Quotation",
     items: [
+      { name: "Field Visit", icon: <FaRoute />, path: "/visitreport" },
+      { name: "Sales Order", icon: <FaReceipt />, path: "/salesorder" },
+      { name: "Lost Order", icon: <FaTimesCircle />, path: "/rejected" },
+      { name: "Enquiry", icon: <FaSearchDollar />, path: "/enquiry" },
+      { name: "Quotation", icon: <FaFileInvoiceDollar />, path: "/quotation" },
+    ]
+  },
+
+  // ========== PARTNERS ==========
+  {
+    category: "Partners",
+    items: [
+      { name: "Partners", icon: <FaBuilding />, path: "/companies" },
+    ]
+  },
+
+  // ========== INVENTORY ==========
+  {
+    category: "Inventory",
+    items: [
+      { name: "Stock Upload", icon: <FaUpload />, path: "/stockupload" },
+      { name: "Stock sold", icon: <FaShoppingCart />, path: "/stocksold" },
+      { name: "GRN", icon: <FaTruckLoading />, path: "/grn" },
+      { name: "GRN Record", icon: <FaFileInvoice />, path: "/grn-record" },
+      { name: "Purchase Order", icon: <FaFileSignature />, path: "/PurchaseOrder" },
+      { name: "Purchase Order Approval", icon: <FaThumbsUp />, path: "/PurchaseOrderapproval" },
+    ]
+  },
+
+  // ========== SETTINGS ==========
+  {
+    category: "Settings",
+    items: [
+      { name: "Customer Dashboard", icon: <FaChartPie />, path: "/company-dashboard" },
+      { name: "Admin Dashboard", icon: <FaUserShield />, path: "/dashboardsetter" },
+      { name: "Admin Attendance", icon: <FaUserCheck />, path: "/AdminAttendance" },
+      { name: "Attendance Report", icon: <FaChartBar />, path: "/AttendanceReport" },
       { name: "ESI Labours", icon: <FaUserMd />, path: "/EsiReport" },
       { name: "Casual Labours", icon: <FaHardHat />, path: "/CasualLeave" },
       { name: "NoESiPf Labours", icon: <FaBan />, path: "/noesipf" },
-      { name: "Loan", icon: <FaCoins />, path: "/Loan" }
-    ]
-  },
-
-  // ========== STOCK & SALES ==========
-  {
-    category: "Stock & Sales",
-    items: [
-      { name: "Stock Upload", icon: <FaUpload />, path: "/stockupload" },
-      { name: "GRN", icon: <FaTruckLoading />, path: "/grn" },
-      { name: "GRN Record", icon: <FaFileInvoice />, path: "/grn-record" },
-      { name: "Stock sold", icon: <FaShoppingCart />, path: "/stocksold" },
       { name: "NBP Update", icon: <FaTags />, path: "/mrpchange" },
-      { name: "Sales Order", icon: <FaReceipt />, path: "/salesorder" },
-      { name: "Lost Order", icon: <FaTimesCircle />, path: "/rejected" },
-      { name: "Purchase Order", icon: <FaFileSignature />, path: "/PurchaseOrder" },
-      { name: "Purchase Order approval", icon: <FaThumbsUp />, path: "/PurchaseOrderapproval" }
-    ]
-  },
-
-  // ========== QUOTATION & PROJECTS ==========
-  {
-    category: "Quotation & Projects",
-    items: [
-      { name: "Enquiry", icon: <FaSearchDollar />, path: "/enquiry" },
-      { name: "Quotation", icon: <FaFileInvoiceDollar />, path: "/quotation" },
-      { name: "Quotation Approval", icon: <FaThumbsUp />, path: "/quotationreport" },
       { name: "Industrial Segmentation", icon: <FaIndustryIcon />, path: "/IndustrialSegmentation" },
-      { name: "Enquiry Report", icon: <FaRegFileAlt />, path: "/enquiryreport" },
       { name: "Employee Report", icon: <FaFileExport />, path: "/EmployeeReport" },
-      { name: "OrderDelivered", icon: <FaFileExport />, path: "/orderdelivered" },
+      { name: "Departments", icon: <FaSitemap />, path: "/departments" },
+      { name: "Designations", icon: <FaUserTag />, path: "/designations" },
+      { name: "Employees", icon: <FaUserTie />, path: "/employees" },
+      { name: "User Types", icon: <FaUserCog />, path: "/user-types" },
+      { name: "User Settings", icon: <FaCogs />, path: "/Settings" },
+      { name: "Access Control", icon: <FaShieldAlt />, path: "/accesscontrol" },
     ]
   }
 ];
@@ -276,6 +272,10 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile }) => {
         if (itemLower === "grn" && allowedModules.includes("grn record")) return true;
         if (itemLower === "visit reports" && allowedModules.includes("visit report")) return true;
         if (itemLower === "admin visit reports" && allowedModules.includes("admin visit report")) return true;
+        if (itemLower === "field visit" && (allowedModules.includes("visit report") || allowedModules.includes("visit reports"))) return true;
+        if (itemLower === "order delivery" && allowedModules.includes("orderdelivered")) return true;
+        if (itemLower === "user settings" && allowedModules.includes("settings")) return true;
+        if (itemLower === "access control" && allowedModules.includes("accesscontrol")) return true;
         return false;
       })
     })).filter(category => category.items.length > 0);
@@ -415,14 +415,13 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile }) => {
 const getCategoryIcon = (category) => {
   switch (category) {
     case "Dashboard": return <FaChartArea />;
-    case "Partner Masters": return <FaBriefcase />;
-    case "User & System": return <FaUsers />;
-    case "Attendance & Reports": return <FaRegCalendarCheck />;
-    case "Task Management": return <FaRegClipboard />;
-    case "Labour Management": return <FaHardHat />;
-    case "Stock & Sales": return <FaStore />;
-    case "Quotation & Projects": return <FaBusinessTime />;
     case "Reports": return <FaChartBar />;
+    case "Attendance": return <FaRegCalendarCheck />;
+    case "Task": return <FaRegClipboard />;
+    case "Quotation": return <FaBusinessTime />;
+    case "Partners": return <FaBriefcase />;
+    case "Inventory": return <FaStore />;
+    case "Settings": return <FaCogs />;
     default: return <FaFolder />;
   }
 };
@@ -449,7 +448,7 @@ const styles = {
     position: "fixed",
     top: "45px",
     left: "0",
-    width: "280px",
+    width: "225px",
     boxShadow: "2px 0 8px rgba(0,0,0,0.15)",
     fontFamily: "Poppins, sans-serif",
     transition: "left 0.3s ease-in-out",
@@ -458,88 +457,88 @@ const styles = {
     scrollbarWidth: "thin",
     // Mobile first approach - full width on mobile
     "@media (max-width: 767px)": {
-      width: "85%",
-      maxWidth: "280px",
+      width: "80%",
+      maxWidth: "235px",
     },
   },
   header: {
     backgroundColor: "#f5c518",
     color: "#000",
     fontWeight: "600",
-    padding: "15px 12px",
+    padding: "11px 10px",
     textAlign: "center",
     display: "flex",
     justifyContent: "center",
     alignItems: "center",
     borderBottom: "1px solid #e0e0e0",
-    fontSize: "15px",
+    fontSize: "14px",
     textTransform: "capitalize",
     position: "sticky",
     top: 0,
     zIndex: 10,
   },
   menuContainer: {
-    padding: "15px 0",
+    padding: "4px 0",
   },
   categoryContainer: {
-    marginBottom: "8px",
+    marginBottom: "2px",
   },
   categoryHeader: {
     display: "flex",
     alignItems: "center",
-    padding: "12px 15px",
+    padding: "6px 10px",
     backgroundColor: "#ffeaa7",
     color: "#2d3436",
     fontWeight: "600",
-    fontSize: "14px",
+    fontSize: "13px",
     cursor: "pointer",
     userSelect: "none",
     transition: "background-color 0.2s",
     borderBottom: "1px solid #fdcb6e",
-    minHeight: "44px",
+    minHeight: "32px",
   },
   categoryIcon: {
-    marginRight: "12px",
-    fontSize: "14px",
-    minWidth: "20px",
+    marginRight: "8px",
+    fontSize: "12px",
+    minWidth: "16px",
   },
   categoryText: {
     flexGrow: 1,
-    fontSize: "14px",
+    fontSize: "12.5px",
     fontWeight: "600",
-    letterSpacing: "0.3px",
+    letterSpacing: "0.2px",
   },
   chevron: {
-    fontSize: "12px",
+    fontSize: "11px",
     opacity: 0.7,
   },
   menu: {
     listStyle: "none",
-    padding: "8px 0",
+    padding: "2px 0",
     margin: 0,
     backgroundColor: "#fffef5",
   },
   menuItem: {
     display: "flex",
     alignItems: "center",
-    padding: "10px 15px 10px 30px",
-    margin: "4px 0",
+    padding: "5px 10px 5px 20px",
+    margin: "1px 0",
     cursor: "pointer",
     transition: "all 0.2s ease",
-    fontSize: "14px",
+    fontSize: "12.5px",
     borderLeft: "3px solid transparent",
-    minHeight: "44px",
+    minHeight: "30px",
   },
   icon: {
-    marginRight: "12px",
-    fontSize: "16px",
-    minWidth: "24px",
+    marginRight: "10px",
+    fontSize: "14px",
+    minWidth: "20px",
     opacity: 0.8,
   },
   menuText: {
     flexGrow: 1,
-    lineHeight: "1.3",
-    fontSize: "14px",
+    lineHeight: "1.25",
+    fontSize: "13px",
     fontWeight: "500",
   },
   link: {

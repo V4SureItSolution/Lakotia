@@ -1,6 +1,7 @@
 import { API_BASE } from "../config";
 import axios from "axios";
 import { useState,useEffect } from "react";
+import { fetchConnectedAttendanceSummary } from "../utils/attendanceUtils";
 
 const API_SAVE = `${API_BASE}/salary/esipf/save`;
 const API_FETCH = `${API_BASE}/salary/esipf/fetch`;
@@ -49,10 +50,11 @@ const SalaryReport = () => {
   const currentYear = new Date().getFullYear();
   const years = Array.from({ length: 7 }, (_, i) => currentYear - 3 + i);
 
-  // Helper to get value for current month
-  const getCurrentSalary = (email) => {
-    if (!currentMonthKey || !salaryInputs[currentMonthKey]) return "";
-    return salaryInputs[currentMonthKey][email] || "";
+  // Helper to get value for current month (falls back to employee's fixed salary)
+  const getCurrentSalary = (email, defaultSalary) => {
+    const val = currentMonthKey && salaryInputs[currentMonthKey]?.[email];
+    if (val !== undefined && val !== "") return val;
+    return defaultSalary ? defaultSalary : "";
   };
 
   const getCurrentGrace = (email) => {
@@ -274,21 +276,13 @@ const SalaryReport = () => {
   };
 
   // ---------------------------------------------------------
-  // Fetch attendance summary
+  // Fetch attendance summary (connected with Attendance & fallback)
   // ---------------------------------------------------------
   const fetchAttendanceSummary = async () => {
     if (!month || !year) return;
     try {
-      const res = await axios.get(`${API_BASE}/attendance/summary`, {
-        params: { month, year },
-      });
-
-      const leaveData = res.data.map((a) => ({
-        email: a.email,
-        leave: a.absent || 0,
-      }));
-
-      setAttendanceData(leaveData);
+      const summaryData = await fetchConnectedAttendanceSummary(month, year, records);
+      setAttendanceData(summaryData);
     } catch (error) {
       console.error("Error fetching attendance summary:", error);
     }
@@ -505,21 +499,24 @@ const SalaryReport = () => {
       return;
     }
 
+    const daysInMonth = new Date(Number(year), Number(month), 0).getDate();
     const updated = records.map((rec) => {
-      const leaveObj = attendanceData.find((a) => a.email === rec.email);
-      let leave = leaveObj ? Number(leaveObj.leave) : 0;
+      const attObj = attendanceData.find(
+        (a) => a.email?.toLowerCase() === rec.email?.toLowerCase()
+      );
+      let leave = attObj ? Number(attObj.leave) : 0;
 
       const grace = Number(getCurrentGrace(rec.email) || 0);
       leave = Math.max(0, leave - grace);
 
-      const workingDays = 30;
-      const presentDays = 32 - leave;
+      const workingDays = attObj?.workingDays ? Number(attObj.workingDays) : daysInMonth;
+      const presentDays = Math.max(0, workingDays - leave);
 
       // Get salary from current month's data, fallback to employee's default salary
       const currentSalary = getCurrentSalary(rec.email);
       const salaryInput = currentSalary !== "" ? Number(currentSalary) : Number(rec.salary || 0);
       
-      const monthlySalary = (salaryInput / 30) * presentDays;
+      const monthlySalary = workingDays > 0 ? (salaryInput / workingDays) * presentDays : 0;
 
       const basic = monthlySalary * 0.5;
       const hra = monthlySalary * 0.4;
@@ -824,14 +821,14 @@ const SalaryReport = () => {
                       <td style={styles.tdCenter}>
                         <input
                           type="number"
-                          value={getCurrentSalary(rec.email)}
+                          value={getCurrentSalary(rec.email, rec.salary)}
                           onChange={(e) => handleSalaryInput(rec.email, e.target.value)}
                           style={styles.smallInput}
                           placeholder={rec.salary || "0.00"}
                         />
                       </td>
 
-                      <td style={styles.tdCenter}>{rec.workingDays ?? 30}</td>
+                      <td style={styles.tdCenter}>{rec.workingDays ?? (month && year ? new Date(Number(year), Number(month), 0).getDate() : 30)}</td>
                       <td style={styles.tdCenter}>{rec.presentDays}</td>
                       <td style={styles.tdRight}>{rec.monthlySalary}</td>
                       <td style={styles.tdRight}>{rec.basic}</td>

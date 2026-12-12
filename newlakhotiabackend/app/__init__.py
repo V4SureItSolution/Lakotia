@@ -94,4 +94,17 @@ def create_app(config_class=Config):
     def ping():
         return jsonify({"success": True, "message": "pong"}), 200
 
+    # Ensure new Employee.salary column exists in existing databases
+    with app.app_context():
+        try:
+            from sqlalchemy import inspect, text
+            inspector = inspect(db.engine)
+            if "employees" in inspector.get_table_names():
+                cols = [c["name"] for c in inspector.get_columns("employees")]
+                if "salary" not in cols:
+                    db.session.execute(text("ALTER TABLE employees ADD COLUMN salary FLOAT DEFAULT 0"))
+                    db.session.commit()
+        except Exception as e:
+            print("Schema check warning (employees.salary):", e)
+
     return app

@@ -1449,7 +1449,8 @@ export default function QuotationModal() {
 
       const pricePerUnitValue = priceWithProfit - discountAmt;
       const totalValue = pricePerUnitValue * quantity;
-      const taxRate = parseFloat(item.tax_rate) || 18;
+      const parsedTax = parseFloat(item.tax_rate);
+      const taxRate = Number.isNaN(parsedTax) ? 18 : parsedTax;
 
       return `
                     <tr>
@@ -2411,8 +2412,9 @@ export default function QuotationModal() {
                         const packing = parseFloat(item.packing_charges) || 0;
                         const freight = parseFloat(item.freight_charges) || 0;
                         const grandTotalValue = totalValue + packing + freight;
-                        const taxRate = parseFloat(item.tax_rate) || 18;
-                        const taxAmount = parseFloat(item.tax_amount) || (grandTotalValue * taxRate / 100);
+                        const parsedTax = parseFloat(item.tax_rate);
+                        const taxRate = Number.isNaN(parsedTax) ? 18 : parsedTax;
+                        const taxAmount = (item.tax_amount !== undefined && item.tax_amount !== null && item.tax_amount !== "") ? parseFloat(item.tax_amount) : (grandTotalValue * taxRate / 100);
                         const finalAmount = grandTotalValue + taxAmount;
 
                         return (
@@ -2834,14 +2836,14 @@ export default function QuotationModal() {
                             onChange={(e) => {
                               const rate = e.target.value;
                               setQuotationGstRate(rate);
-                              const numericRate = parseFloat(rate) || 18;
+                              const parsed = parseFloat(rate);
+                              const numericRate = Number.isNaN(parsed) ? 18 : parsed;
                               setItems(prevItems => prevItems.map(item => ({ ...item, tax_rate: numericRate })));
                             }}
                           >
                             <option value="18">18%</option>
                             <option value="12">12%</option>
                             <option value="5">5%</option>
-                            <option value="28">28%</option>
                             <option value="0">0%</option>
                           </select>
                         </div>

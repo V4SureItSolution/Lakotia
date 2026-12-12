@@ -177,6 +177,7 @@ const EmployeePage = () => {
     password: "",
     confirmPassword: "",
     esiPfStatus: "",
+    salary: "",
   });
 
   // Handle input with validation
@@ -586,6 +587,7 @@ const EmployeePage = () => {
         password: "", // Don't pre-fill password for security
         confirmPassword: "", // Don't pre-fill confirm password
         esiPfStatus: data.esiPfStatus || "",
+        salary: data.salary !== undefined && data.salary !== null ? String(data.salary) : "",
       });
       setEditId(id);
       setStep(1);
@@ -1130,6 +1132,20 @@ const EmployeePage = () => {
                   </div>
 
                   <div>
+                    <label style={styles.label}>Fixed Salary (₹)</label>
+                    <input
+                      type="number"
+                      name="salary"
+                      min="0"
+                      step="0.01"
+                      value={formData.salary}
+                      onChange={handleChange}
+                      style={styles.input}
+                      placeholder="Enter monthly fixed salary"
+                    />
+                  </div>
+
+                  <div>
                     <label style={styles.label}>PAN Number</label>
                     <input
                       type="text"
@@ -1279,6 +1295,9 @@ const EmployeePage = () => {
                   <strong>User Type:</strong> <span>{selectedEmployee.userType}</span>
                 </div>
                 <div style={styles.viewRow}>
+                  <strong>Fixed Salary:</strong> <span>₹{selectedEmployee.salary || 0}</span>
+                </div>
+                <div style={styles.viewRow}>
                   <strong>ESI/PF Status:</strong> 
                   <span style={{ 
                     color: selectedEmployee.esiPfStatus && selectedEmployee.esiPfStatus !== "None" ? 'green' : 'red',
@@ -1366,6 +1385,7 @@ const EmployeePage = () => {
               <th style={styles.th}>Email</th>
               <th style={styles.th}>Mobile</th>
               <th style={styles.th}>ESI/PF Status</th>
+              <th style={styles.th}>Salary</th>
               <th style={styles.th}>Created By</th>
               <th style={styles.th}>Created At</th>
               <th style={styles.th}>Action</th>
@@ -1401,6 +1421,7 @@ const EmployeePage = () => {
                       {emp.esiPfStatus || "Not Specified"}
                     </span>
                   </td>
+                  <td style={styles.td}>{emp.salary ? `₹${emp.salary}` : "-"}</td>
                   <td style={styles.td}>{emp.createdBy}</td>
                   <td style={styles.td}>{emp.createdAt}</td>
                   <td style={styles.td}>
