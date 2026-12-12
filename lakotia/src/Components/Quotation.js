@@ -202,6 +202,7 @@ export default function QuotationModal() {
   const [ccEmail, setCcEmail] = useState("");
   const [paymentTerms, setPaymentTerms] = useState("Immediate");
   const [deliveryTerms, setDeliveryTerms] = useState("Within 7-10 business days");
+  const [transport, setTransport] = useState("");
 
   const [showCompanyDropdown, setShowCompanyDropdown] = useState(false);
   const [filteredCompanies, setFilteredCompanies] = useState([]);
@@ -915,6 +916,7 @@ export default function QuotationModal() {
     setCcEmail("");
     setPaymentTerms("Immediate");
     setDeliveryTerms("Within 7-10 business days");
+    setTransport("");
     setQuotationPacking("0");
     setQuotationFreight("0");
     setQuotationGstRate("18");
@@ -1507,6 +1509,7 @@ export default function QuotationModal() {
         cc_email: ccEmail,
         payment_terms: paymentTerms,
         delivery_terms: deliveryTerms,
+        transport: transport,
         remarks: quotationRemarks,
       },
       company_id: finalCompanyId,
@@ -1527,6 +1530,7 @@ export default function QuotationModal() {
       grand_total: totals.grandTotal,
       payment_terms: paymentTerms,
       delivery_terms: deliveryTerms,
+      transport: transport,
       remarks: quotationRemarks,
       notes: `Payment Terms: ${paymentTerms}\nDelivery Terms: ${deliveryTerms}${quotationRemarks ? `\nRemarks: ${quotationRemarks}` : ''}\nPlease process this quote as per the terms mentioned.\nAll prices are in INR and inclusive of GST.`,
       status: "draft",
@@ -1663,6 +1667,7 @@ export default function QuotationModal() {
         setCcEmail(quoteData.cc_email || quoteData.issuer_details?.cc_email || "");
         setPaymentTerms(getQuotationPaymentTerms(quoteData) || "Immediate");
         setDeliveryTerms(getQuotationDeliveryTerms(quoteData) || "Within 7-10 business days");
+        setTransport(quoteData.transport || quoteData.issuer_details?.transport || "");
         setQuoteNo(quoteData.quote_number || "");
         setQuotationPacking((quoteData.total_packing ?? quoteData.totals?.totalPacking ?? 0).toString());
         setQuotationFreight((quoteData.total_freight ?? quoteData.totals?.totalFreight ?? 0).toString());
@@ -1691,6 +1696,7 @@ export default function QuotationModal() {
       setCcEmail(quotation.cc_email || quotation.ccEmail || quotation.issuer_details?.cc_email || "");
       setPaymentTerms(getQuotationPaymentTerms(quotation) || "Immediate");
       setDeliveryTerms(getQuotationDeliveryTerms(quotation) || "Within 7-10 business days");
+      setTransport(quotation.transport || quotation.issuer_details?.transport || "");
       setQuoteNo(quotation.quote_number || quotation.quoteNo || "");
       setQuotationPacking((quotation.total_packing || quotation.totals?.totalPacking || 0).toString());
       setQuotationFreight((quotation.total_freight || quotation.totals?.totalFreight || 0).toString());
@@ -1838,6 +1844,7 @@ export default function QuotationModal() {
         cc_email: ccEmail,
         payment_terms: paymentTerms,
         delivery_terms: deliveryTerms,
+        transport: transport,
         remarks: quotationRemarks,
       },
       company_id: finalCompanyId,
@@ -1858,6 +1865,7 @@ export default function QuotationModal() {
       grand_total: totals.grandTotal,
       payment_terms: paymentTerms,
       delivery_terms: deliveryTerms,
+      transport: transport,
       remarks: quotationRemarks,
       notes: `Payment Terms: ${paymentTerms}\nDelivery Terms: ${deliveryTerms}${quotationRemarks ? `\nRemarks: ${quotationRemarks}` : ''}\nPlease process this quote as per the terms mentioned.\nAll prices are in INR and inclusive of GST.`,
       status: editingQuotation.status || "draft",
@@ -2128,15 +2136,22 @@ export default function QuotationModal() {
           
           <div class="row mb-3">
             <div class="col-6">
-              <h5>Bill To:</h5>
+              <h5>To:</h5>
               <p class="mb-1"><strong>${quotation.company_name || quotation.billTo}</strong></p>
               <p class="mb-1">${quotation.company_address || ''}</p>
               ${companyPincode ? `<p class="mb-1">Pincode: <span class="pincode-badge">${companyPincode}</span></p>` : ''}
               <p class="mb-1">GSTIN: ${quotation.company_gstin || ''}</p>
+              <p class="mb-1"><strong>${quotation.contact_person || quotation.contactPerson || ''}</strong></p>
+              <p class="mb-1">Phone: ${quotation.contact_mobile || quotation.contactMob || ''}</p>
+              <p class="mb-1">Email: ${quotation.contact_email || quotation.contactEmail || ''}</p>
             </div>
             <div class="col-6">
-              <h5>Contact Details:</h5>
-              <p class="mb-1"><strong>${quotation.contact_person || quotation.contactPerson}</strong></p>
+              <p class="mb-1"><strong>Payment Terms:</strong> ${getQuotationPaymentTerms(quotation) || ''}</p>
+              <p class="mb-1"><strong>Delivery Terms:</strong> ${getQuotationDeliveryTerms(quotation) || ''}</p>
+              ${(quotation.transport || quotation.issuer_details?.transport) ? `<p class="mb-1"><strong>Transport:</strong> ${quotation.transport || quotation.issuer_details?.transport}</p>` : ''}
+              ${quotation.cc_email || quotation.ccEmail ? `<p class="mb-1">CC: ${quotation.cc_email || quotation.ccEmail} <span class="cc-badge">CC</span></p>` : ''}
+            </div>
+          </div></p>
               <p class="mb-1">Phone: ${quotation.contact_mobile || quotation.contactMob}</p>
               <p class="mb-1">Email: ${quotation.contact_email || quotation.contactEmail}</p>
               ${getQuotationPaymentTerms(quotation) ? `
@@ -2243,10 +2258,7 @@ export default function QuotationModal() {
             </div>
           </div>
 
-          <div class="single-line-box">
-            <strong>Delivery Terms:</strong>
-            <span>${getQuotationDeliveryTerms(quotation) || 'Within 7-10 business days'}</span>
-          </div>
+
 
           ${getQuotationRemarks(quotation) ? `
             <div class="single-line-box">
@@ -3378,18 +3390,19 @@ export default function QuotationModal() {
                   </div>
                 </div>
 
-                <div className="mb-3">
-                  <label className="form-label">
-                    <i className="bi bi-truck me-1"></i>
-                    Delivery Terms
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    value={deliveryTerms}
-                    onChange={(e) => setDeliveryTerms(e.target.value)}
-                    placeholder="Enter delivery terms (e.g. Delivery within 7-10 business days / Ex-Factory)"
-                  />
+                <div className="row mobile-row">
+                  <div className="col-md-6">
+                    <div className="mb-3">
+                      <label className="form-label"><i className="bi bi-truck me-1"></i>Delivery Terms</label>
+                      <input type="text" className="form-control" value={deliveryTerms} onChange={(e) => setDeliveryTerms(e.target.value)} placeholder="e.g. Within 7-10 business days / Ex-Factory" />
+                    </div>
+                  </div>
+                  <div className="col-md-6">
+                    <div className="mb-3">
+                      <label className="form-label"><i className="bi bi-box-seam me-1"></i>Transport</label>
+                      <input type="text" className="form-control" value={transport} onChange={(e) => setTransport(e.target.value)} placeholder="Enter transport details" />
+                    </div>
+                  </div>
                 </div>
 
                 <div className="modal-footer mobile-btn-group">
@@ -3949,18 +3962,19 @@ export default function QuotationModal() {
                   </div>
                 </div>
 
-                <div className="mb-3">
-                  <label className="form-label">
-                    <i className="bi bi-truck me-1"></i>
-                    Delivery Terms
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    value={deliveryTerms}
-                    onChange={(e) => setDeliveryTerms(e.target.value)}
-                    placeholder="Enter delivery terms (e.g. Delivery within 7-10 business days / Ex-Factory)"
-                  />
+                <div className="row mobile-row">
+                  <div className="col-md-6">
+                    <div className="mb-3">
+                      <label className="form-label"><i className="bi bi-truck me-1"></i>Delivery Terms</label>
+                      <input type="text" className="form-control" value={deliveryTerms} onChange={(e) => setDeliveryTerms(e.target.value)} placeholder="e.g. Within 7-10 business days / Ex-Factory" />
+                    </div>
+                  </div>
+                  <div className="col-md-6">
+                    <div className="mb-3">
+                      <label className="form-label"><i className="bi bi-box-seam me-1"></i>Transport</label>
+                      <input type="text" className="form-control" value={transport} onChange={(e) => setTransport(e.target.value)} placeholder="Enter transport details" />
+                    </div>
+                  </div>
                 </div>
 
                 <div className="modal-footer mobile-btn-group">
@@ -4418,27 +4432,21 @@ export default function QuotationModal() {
 
                     <div className="row mb-4 mobile-row">
                       <div className="col-6">
-                        <h5>Bill To:</h5>
+                        <h5>To:</h5>
                         <p className="mb-1 mobile-text-small"><strong>{billTo}</strong></p>
                         <p className="mb-1 mobile-text-small">{companyAddress}</p>
-                        {companyPincode && (
-                          <p className="mb-1">
-                            Pincode: {companyPincode}
-                          </p>
-                        )}
+                        {companyPincode && (<p className="mb-1 mobile-text-small">Pincode: {companyPincode}</p>)}
                         <p className="mb-1 mobile-text-small">GSTIN: {companyGstin}</p>
-                      </div>
-                      <div className="col-6">
-                        <h5>Contact Details:</h5>
                         <p className="mb-1 mobile-text-small"><strong>{contactPerson}</strong></p>
                         <p className="mb-1 mobile-text-small">Phone: {contactMob}</p>
                         <p className="mb-1 mobile-text-small">Email: {contactEmail}</p>
-                        {ccEmail && (
-                          <p className="mb-1 mobile-text-small">CC: {ccEmail}</p>
-                        )}
-                        {paymentTerms && (
-                          <p className="mb-1 mobile-text-small"><strong>Payment Terms:</strong> {paymentTerms}</p>
-                        )}
+                      </div>
+                      <div className="col-6">
+                        {paymentTerms && (<p className="mb-1 mobile-text-small"><strong>Payment Terms:</strong> {paymentTerms}</p>)}
+                        {deliveryTerms && (<p className="mb-1 mobile-text-small"><strong>Delivery Terms:</strong> {deliveryTerms}</p>)}
+                        {transport && (<p className="mb-1 mobile-text-small"><strong>Transport:</strong> {transport}</p>)}
+                        {ccEmail && (<p className="mb-1 mobile-text-small">CC: {ccEmail}</p>)}
+                      </div>
                       </div>
                     </div>
 
@@ -5210,29 +5218,20 @@ export default function QuotationModal() {
 
                     <div className="row mb-4 mobile-row">
                       <div className="col-6">
-                        <h5>Bill To:</h5>
+                        <h5>To:</h5>
                         <p className="mb-1 mobile-text-small"><strong>{billTo}</strong></p>
                         <p className="mb-1 mobile-text-small">{companyAddress}</p>
-                        {companyPincode && (
-                          <p className="mb-1">
-                            Pincode: <span className="badge bg-info text-white">{companyPincode}</span>
-                          </p>
-                        )}
+                        {companyPincode && (<p className="mb-1 mobile-text-small">Pincode: {companyPincode}</p>)}
                         <p className="mb-1 mobile-text-small">GSTIN: {companyGstin}</p>
-                      </div>
-                      <div className="col-6">
-                        <h5>Contact Details:</h5>
                         <p className="mb-1 mobile-text-small"><strong>{contactPerson}</strong></p>
                         <p className="mb-1 mobile-text-small">Phone: {contactMob}</p>
                         <p className="mb-1 mobile-text-small">Email: {contactEmail}</p>
-                        {ccEmail && (
-                          <p className="mb-1">
-                            CC: {ccEmail} <span className="badge bg-secondary">CC</span>
-                          </p>
-                        )}
-                        {paymentTerms && (
-                          <p className="mb-1 mobile-text-small"><strong>Payment Terms:</strong> {paymentTerms}</p>
-                        )}
+                      </div>
+                      <div className="col-6">
+                        {paymentTerms && (<p className="mb-1 mobile-text-small"><strong>Payment Terms:</strong> {paymentTerms}</p>)}
+                        {deliveryTerms && (<p className="mb-1 mobile-text-small"><strong>Delivery Terms:</strong> {deliveryTerms}</p>)}
+                        {transport && (<p className="mb-1 mobile-text-small"><strong>Transport:</strong> {transport}</p>)}
+                        {ccEmail && (<p className="mb-1 mobile-text-small">CC: {ccEmail} <span className="badge bg-secondary">CC</span></p>)}
                       </div>
                     </div>
 
@@ -5432,28 +5431,19 @@ export default function QuotationModal() {
 
                   <div className="row mb-4 mobile-row">
                     <div className="col-6">
-                      <h5>Bill To:</h5>
+                      <h5>To:</h5>
                       <p className="mb-1 mobile-text-small"><strong>{selectedQuotation.company_name || selectedQuotation.billTo}</strong></p>
                       <p className="mb-1 mobile-text-small">{selectedQuotation.company_address || ''}</p>
-                      {(selectedQuotation.company_pincode || extractPincode(selectedQuotation.company_address || '')) && (
-                        <p className="mb-1">
-                          Pincode: <span className="badge bg-info text-white">{selectedQuotation.company_pincode || extractPincode(selectedQuotation.company_address || '')}</span>
-                        </p>
-                      )}
+                      {(selectedQuotation.company_pincode || extractPincode(selectedQuotation.company_address || '')) && (<p className="mb-1 mobile-text-small">Pincode: {selectedQuotation.company_pincode || extractPincode(selectedQuotation.company_address || '')}</p>)}
                       <p className="mb-1 mobile-text-small">GSTIN: {selectedQuotation.company_gstin || ''}</p>
-                    </div>
-                    <div className="col-6">
-                      <h5>Contact Details:</h5>
                       <p className="mb-1 mobile-text-small"><strong>{selectedQuotation.contact_person || selectedQuotation.contactPerson}</strong></p>
                       <p className="mb-1 mobile-text-small">Phone: {selectedQuotation.contact_mobile || selectedQuotation.contactMob}</p>
                       <p className="mb-1 mobile-text-small">Email: {selectedQuotation.contact_email || selectedQuotation.contactEmail}</p>
-                      {(selectedQuotation.cc_email || selectedQuotation.ccEmail) && (
-                        <p className="mb-1">
-                          CC: {selectedQuotation.cc_email || selectedQuotation.ccEmail} <span className="badge bg-secondary">CC</span>
-                        </p>
-                      )}
-                      {getQuotationPaymentTerms(selectedQuotation) && (
-                        <p className="mb-1 mobile-text-small"><strong>Payment Terms:</strong> {getQuotationPaymentTerms(selectedQuotation)}</p>
+                    </div>
+                    <div className="col-6">
+                      {getQuotationPaymentTerms(selectedQuotation) && (<p className="mb-1 mobile-text-small"><strong>Payment Terms:</strong> {getQuotationPaymentTerms(selectedQuotation)}</p>)}
+                      {getQuotationDeliveryTerms(selectedQuotation) && (<p className="mb-1 mobile-text-small"><strong>Delivery Terms:</strong> {getQuotationDeliveryTerms(selectedQuotation)}</p>)}
+                      {(selectedQuotation.transport || selectedQuotation.issuer_details?.transport) && (<p className="mb-1 mobile-text-small"><strong>Transport:</strong> {selectedQuotation.transport || selectedQuotation.issuer_details?.transport}</p>)}
                       )}
                     </div>
                   </div>
