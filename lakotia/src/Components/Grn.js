@@ -4,8 +4,9 @@ import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import "bootstrap/dist/css/bootstrap.min.css";
 import { API_BASE } from "../config";
+import { printRecord } from "../utils/printUtils";
 import { 
-  FaEye, FaSearch, FaFileInvoice, FaBuilding, FaUser, 
+  FaEye, FaEdit, FaTrash, FaPrint, FaSearch, FaFileInvoice, FaBuilding, FaUser, 
   FaBox, FaTag, FaBarcode, FaRulerCombined, FaRupeeSign,
   FaHashtag, FaReceipt, FaCopy, FaCalendarAlt,
   FaCheckCircle, FaFileAlt, FaClipboardCheck, FaExternalLinkAlt,
@@ -20,6 +21,8 @@ const GRNPage = () => {
   const [grnList, setGrnList] = useState([]);
   const [openPopup, setOpenPopup] = useState(false);
   const [viewData, setViewData] = useState(null);
+  const [editRows, setEditRows] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [loading, setLoading] = useState(false);
   const [selectedItems, setSelectedItems] = useState([]);
   const [invoiceNumber, setInvoiceNumber] = useState("");
@@ -427,6 +430,88 @@ const GRNPage = () => {
   };
   
   // View GRN details by invoice
+  const handleEditInvoice = async (invoiceNumber) => {
+    try {
+      const res = await axios.get(`${API_BASE}/grn/invoice/${encodeURIComponent(invoiceNumber)}`);
+      if (res.data.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
+        setEditRows(res.data.data.map((row) => ({ ...row })));
+      } else {
+        toast.error("No GRN items found for editing");
+      }
+    } catch (err) {
+      toast.error("Error loading GRN record for edit");
+    }
+  };
+
+  const handleSaveEditGRN = async () => {
+    if (!editRows || editRows.length === 0) return;
+    setSavingEdit(true);
+    try {
+      for (const row of editRows) {
+        await axios.put(`${API_BASE}/grn/update/${row.id}`, {
+          quantity: Number(row.quantity) || 0,
+          buy_price: Number(row.buy_price) || 0,
+          batch_code: row.batch_code,
+          remarks: row.remarks || "",
+        });
+      }
+      toast.success("GRN record updated successfully");
+      setEditRows(null);
+      fetchGRN();
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to update GRN record");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDeleteInvoice = async (invoiceNumber) => {
+    if (!window.confirm(`Delete all GRN entries for invoice ${invoiceNumber}?`)) return;
+    try {
+      const res = await axios.get(`${API_BASE}/grn/invoice/${encodeURIComponent(invoiceNumber)}`);
+      const rows = (res.data && res.data.data) || [];
+      for (const row of rows) {
+        await axios.delete(`${API_BASE}/grn/delete/${row.id}`);
+      }
+      toast.success(`Deleted GRN invoice ${invoiceNumber}`);
+      fetchGRN();
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to delete GRN record");
+    }
+  };
+
+  const handlePrintInvoice = async (invoiceNumber) => {
+    try {
+      let rows = [];
+      if (viewData && viewData[0]?.invoice_number === invoiceNumber) {
+        rows = viewData;
+      } else {
+        const res = await axios.get(`${API_BASE}/grn/invoice/${encodeURIComponent(invoiceNumber)}`);
+        rows = (res.data && res.data.data) || [];
+      }
+      if (rows.length === 0) {
+        toast.error("No GRN items found to print");
+        return;
+      }
+      const first = rows[0];
+      const total = rows.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.buy_price || 0), 0);
+      const fields = [
+        { label: "GRN Invoice No", value: first.invoice_number },
+        { label: "PO Number", value: first.po_number },
+        { label: "Company", value: first.company_name },
+        { label: "Invoice Date", value: first.invoice_date || "-" },
+        ...rows.map((item, idx) => ({
+          label: `Item #${idx + 1}: ${item.item_name}`,
+          value: `Qty: ${item.quantity} | Rate: ₹${Number(item.buy_price || 0).toFixed(2)} | Batch: ${item.batch_code || "-"}`,
+        })),
+        { label: "Total Amount", value: `₹${total.toFixed(2)}` },
+      ];
+      printRecord(`GRN Record - ${first.invoice_number}`, fields, first.company_name || "");
+    } catch (err) {
+      toast.error("Failed to load GRN record for printing");
+    }
+  };
+
   const viewGRNByInvoice = async (invoiceNumber) => {
     try {
       const res = await axios.get(`${API_BASE}/grn/invoice/${invoiceNumber}`);
@@ -883,13 +968,36 @@ const GRNPage = () => {
                               )}
                             </td>
                             <td>
-                              <button
-                                className="btn btn-outline-primary btn-sm"
-                                onClick={() => viewGRNByInvoice(invoice.invoice_number)}
-                                title="View Details"
-                              >
-                                <FaEye />
-                              </button>
+                              <div className="d-flex gap-1 flex-wrap">
+                                <button
+                                  className="btn btn-outline-primary btn-sm"
+                                  onClick={() => viewGRNByInvoice(invoice.invoice_number)}
+                                  title="View Details"
+                                >
+                                  <FaEye />
+                                </button>
+                                <button
+                                  className="btn btn-outline-warning btn-sm"
+                                  onClick={() => handleEditInvoice(invoice.invoice_number)}
+                                  title="Edit GRN"
+                                >
+                                  <FaEdit />
+                                </button>
+                                <button
+                                  className="btn btn-outline-secondary btn-sm"
+                                  onClick={() => handlePrintInvoice(invoice.invoice_number)}
+                                  title="Print GRN"
+                                >
+                                  <FaPrint />
+                                </button>
+                                <button
+                                  className="btn btn-outline-danger btn-sm"
+                                  onClick={() => handleDeleteInvoice(invoice.invoice_number)}
+                                  title="Delete GRN"
+                                >
+                                  <FaTrash />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))
@@ -1388,8 +1496,124 @@ const GRNPage = () => {
               </div>
               
               <div className="modal-footer py-2">
+                <button
+                  className="btn btn-warning btn-sm"
+                  onClick={() => {
+                    const inv = viewData[0]?.invoice_number;
+                    setViewData(null);
+                    if (inv) handleEditInvoice(inv);
+                  }}
+                >
+                  <FaEdit className="me-1" /> Edit
+                </button>
+                <button
+                  className="btn btn-outline-secondary btn-sm"
+                  onClick={() => handlePrintInvoice(viewData[0]?.invoice_number)}
+                >
+                  <FaPrint className="me-1" /> Print
+                </button>
+                <button
+                  className="btn btn-danger btn-sm"
+                  onClick={() => {
+                    const inv = viewData[0]?.invoice_number;
+                    setViewData(null);
+                    if (inv) handleDeleteInvoice(inv);
+                  }}
+                >
+                  <FaTrash className="me-1" /> Delete
+                </button>
                 <button className="btn btn-secondary btn-sm" onClick={() => setViewData(null)}>
                   Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT GRN MODAL */}
+      {editRows && (
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: "rgba(0,0,0,0.5)" }}>
+          <div className="modal-dialog modal-dialog-scrollable modal-xl">
+            <div className="modal-content">
+              <div className="modal-header bg-warning py-2">
+                <h5 className="modal-title fs-6">Edit GRN Record ({editRows[0]?.invoice_number})</h5>
+                <button type="button" className="btn-close" onClick={() => setEditRows(null)}></button>
+              </div>
+              <div className="modal-body p-2">
+                <div className="table-responsive">
+                  <table className="table table-bordered table-sm mb-0">
+                    <thead className="table-light">
+                      <tr>
+                        <th>Item Name</th>
+                        <th>Batch Code</th>
+                        <th>Quantity</th>
+                        <th>Buy Price / Rate (₹)</th>
+                        <th>Remarks</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {editRows.map((row, idx) => (
+                        <tr key={row.id}>
+                          <td className="align-middle fw-bold">{row.item_name}</td>
+                          <td>
+                            <input
+                              type="text"
+                              className="form-control form-control-sm"
+                              value={row.batch_code || ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setEditRows((prev) => prev.map((r, i) => (i === idx ? { ...r, batch_code: val } : r)));
+                              }}
+                            />
+                          </td>
+                          <td style={{ width: "120px" }}>
+                            <input
+                              type="number"
+                              step="any"
+                              className="form-control form-control-sm"
+                              value={row.quantity}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setEditRows((prev) => prev.map((r, i) => (i === idx ? { ...r, quantity: val } : r)));
+                              }}
+                            />
+                          </td>
+                          <td style={{ width: "140px" }}>
+                            <input
+                              type="number"
+                              step="any"
+                              className="form-control form-control-sm"
+                              value={row.buy_price}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setEditRows((prev) => prev.map((r, i) => (i === idx ? { ...r, buy_price: val } : r)));
+                              }}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              type="text"
+                              className="form-control form-control-sm"
+                              value={row.remarks || ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setEditRows((prev) => prev.map((r, i) => (i === idx ? { ...r, remarks: val } : r)));
+                              }}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div className="modal-footer py-2">
+                <button className="btn btn-secondary btn-sm" onClick={() => setEditRows(null)}>
+                  Cancel
+                </button>
+                <button className="btn btn-success btn-sm" onClick={handleSaveEditGRN} disabled={savingEdit}>
+                  {savingEdit ? "Saving..." : "Save Changes"}
                 </button>
               </div>
             </div>

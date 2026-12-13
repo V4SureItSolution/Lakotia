@@ -104,7 +104,26 @@ def create_app(config_class=Config):
                 if "salary" not in cols:
                     db.session.execute(text("ALTER TABLE employees ADD COLUMN salary FLOAT DEFAULT 0"))
                     db.session.commit()
+            if "tasks" in inspector.get_table_names():
+                task_cols = [c["name"] for c in inspector.get_columns("tasks")]
+                if "specification" not in task_cols:
+                    db.session.execute(text("ALTER TABLE tasks ADD COLUMN specification TEXT NULL"))
+                    db.session.commit()
+            if "grn" in inspector.get_table_names():
+                grn_cols = [c["name"] for c in inspector.get_columns("grn")]
+                grn_migrations = [
+                    ("po_date", "VARCHAR(20) NULL"),
+                    ("invoice_quantity", "FLOAT NULL"),
+                    ("invoice_rate", "FLOAT NULL"),
+                    ("transport_charges", "FLOAT DEFAULT 0"),
+                    ("other_expense", "FLOAT DEFAULT 0"),
+                    ("remarks", "VARCHAR(500) NULL"),
+                ]
+                for col_name, col_def in grn_migrations:
+                    if col_name not in grn_cols:
+                        db.session.execute(text(f"ALTER TABLE grn ADD COLUMN {col_name} {col_def}"))
+                db.session.commit()
         except Exception as e:
-            print("Schema check warning (employees.salary):", e)
+            print("Schema check warning (employees.salary / tasks.specification / grn):", e)
 
     return app

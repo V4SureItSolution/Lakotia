@@ -6,6 +6,7 @@ import "react-toastify/dist/ReactToastify.css";
 import "bootstrap/dist/css/bootstrap.min.css";
 
 import { API_BASE } from "../config";
+import { printRecord } from "../utils/printUtils";
 
 const API_ADVANCE = `${API_BASE}/advance`;
 const API_EMPLOYEE = `${API_BASE}/employee/all`;
@@ -16,6 +17,8 @@ const AdvancePage = () => {
   const [employees, setEmployees] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [viewItem, setViewItem] = useState(null);
+  const [editItem, setEditItem] = useState(null);
+  const [editForm, setEditForm] = useState({ amount: "", reason: "", status: "active" });
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
 
@@ -33,6 +36,55 @@ const AdvancePage = () => {
     fetchEmployees();
     fetchAdvances();
   }, []);
+
+  const handleOpenEdit = (item) => {
+    setEditItem(item);
+    setEditForm({
+      amount: item.amount ?? "",
+      reason: item.reason ?? "",
+      status: item.status || "active",
+    });
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editItem) return;
+    try {
+      await axios.put(`${API_ADVANCE}/${editItem.id}`, editForm);
+      toast.success("Advance updated successfully");
+      setEditItem(null);
+      fetchAdvances();
+    } catch (err) {
+      toast.error(err.response?.data?.error || "Failed to update advance");
+    }
+  };
+
+  const handleDeleteAdvance = async (id) => {
+    if (!window.confirm("Are you sure you want to delete this loan/advance record?")) return;
+    try {
+      await axios.delete(`${API_ADVANCE}/${id}`);
+      toast.success("Advance deleted successfully");
+      fetchAdvances();
+    } catch (err) {
+      toast.error(err.response?.data?.error || "Failed to delete advance");
+    }
+  };
+
+  const handlePrintAdvance = (a) => {
+    printRecord(
+      `Loan / Advance - ${a.name || a.email}`,
+      [
+        { label: "Employee Name", value: a.name },
+        { label: "Email", value: a.email },
+        { label: "Department", value: a.department || "-" },
+        { label: "Amount", value: `₹${a.amount}` },
+        { label: "Remaining", value: `₹${a.amount_remaining || a.amount}` },
+        { label: "Reason", value: a.reason || "-" },
+        { label: "Date", value: `${a.date || ""} ${a.time || ""}`.trim() },
+        { label: "Status", value: a.status || "active" },
+      ],
+      a.email || ""
+    );
+  };
 
   const fetchEmployees = async () => {
     try {
@@ -396,12 +448,32 @@ const AdvancePage = () => {
                     </div>
                   </td>
                   <td className="text-center pe-4">
-                    <button
-                      className="btn btn-sm btn-outline-warning"
-                      onClick={() => setViewItem(a)}
-                    >
-                      <FaEye className="me-1" /> Details
-                    </button>
+                    <div className="d-flex gap-1 justify-content-center flex-wrap">
+                      <button
+                        className="btn btn-sm btn-outline-info"
+                        onClick={() => setViewItem(a)}
+                      >
+                        <FaEye className="me-1" /> View
+                      </button>
+                      <button
+                        className="btn btn-sm btn-outline-warning"
+                        onClick={() => handleOpenEdit(a)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        className="btn btn-sm btn-outline-secondary"
+                        onClick={() => handlePrintAdvance(a)}
+                      >
+                        Print
+                      </button>
+                      <button
+                        className="btn btn-sm btn-outline-danger"
+                        onClick={() => handleDeleteAdvance(a.id)}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -934,6 +1006,54 @@ const AdvancePage = () => {
                 >
                   Close
                 </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {editItem && (
+        <div className="modal show d-block" style={{ backgroundColor: "rgba(0,0,0,0.5)" }}>
+          <div className="modal-dialog modal-dialog-centered">
+            <div className="modal-content">
+              <div className="modal-header">
+                <h5 className="modal-title">Edit Loan / Advance ({editItem.name})</h5>
+                <button className="btn-close" onClick={() => setEditItem(null)}></button>
+              </div>
+              <div className="modal-body">
+                <div className="mb-2">
+                  <label className="form-label">Amount</label>
+                  <input
+                    type="number"
+                    className="form-control"
+                    value={editForm.amount}
+                    onChange={(e) => setEditForm((p) => ({ ...p, amount: e.target.value }))}
+                  />
+                </div>
+                <div className="mb-2">
+                  <label className="form-label">Reason</label>
+                  <textarea
+                    className="form-control"
+                    rows={2}
+                    value={editForm.reason}
+                    onChange={(e) => setEditForm((p) => ({ ...p, reason: e.target.value }))}
+                  />
+                </div>
+                <div className="mb-2">
+                  <label className="form-label">Status</label>
+                  <select
+                    className="form-select"
+                    value={editForm.status}
+                    onChange={(e) => setEditForm((p) => ({ ...p, status: e.target.value }))}
+                  >
+                    <option value="active">Active</option>
+                    <option value="completed">Completed</option>
+                    <option value="pending">Pending</option>
+                  </select>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button className="btn btn-secondary" onClick={() => setEditItem(null)}>Cancel</button>
+                <button className="btn btn-success" onClick={handleSaveEdit}>Save</button>
               </div>
             </div>
           </div>

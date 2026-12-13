@@ -476,6 +476,10 @@ const CasualLabourSalaryReport = () => {
                 Save Report
               </button>
             )}
+
+            <button style={{ ...styles.saveBtn, backgroundColor: "#6c757d" }} onClick={() => window.print()}>
+              Print
+            </button>
           </div>
         </div>
 

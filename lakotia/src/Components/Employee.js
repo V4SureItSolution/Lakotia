@@ -50,25 +50,25 @@ const EmployeePage = () => {
 
   const validateMobile = (mobile) => {
     if (!mobile) return true;
-    const mobileRegex = /^[6-9]\d{9}$/;
+    const mobileRegex = /^\d{10}$/;
     return mobileRegex.test(mobile);
   };
 
   const validateAadhar = (aadhar) => {
     if (!aadhar) return true;
     const aadharRegex = /^\d{12}$/;
-    return aadharRegex.test(aadhar);
+    return aadharRegex.test(String(aadhar).replace(/\s+/g, ""));
   };
 
   const validatePAN = (pan) => {
     if (!pan) return true;
     const panRegex = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
-    return panRegex.test(pan);
+    return panRegex.test(String(pan).trim().toUpperCase());
   };
 
   const validatePassword = (password) => {
     if (!password) return true; // Optional during edit
-    if (password.length < 6) return false;
+    if (password.length < 4) return false;
     return true;
   };
 
@@ -186,6 +186,8 @@ const EmployeePage = () => {
     let newValue = type === 'checkbox' ? checked : value;
     if (name === "mobile" || name === "altContact") {
       newValue = (newValue || "").replace(/\D/g, "").slice(0, 10);
+    } else if (name === "pan") {
+      newValue = (newValue || "").toUpperCase();
     }
     
     setFormData({ 
@@ -204,13 +206,13 @@ const EmployeePage = () => {
     if (name === "email" && newValue && !validateEmail(newValue)) {
       error = "Invalid email format";
     } else if ((name === "mobile" || name === "altContact") && newValue && !validateMobile(newValue)) {
-      error = "Invalid mobile number (10 digits starting with 6-9)";
+      error = "Invalid mobile number (10 digits required)";
     } else if (name === "aadhar" && newValue && !validateAadhar(newValue)) {
       error = "Invalid Aadhar number (12 digits)";
     } else if (name === "pan" && newValue && !validatePAN(newValue)) {
       error = "Invalid PAN format (e.g., ABCDE1234F)";
     } else if (name === "password" && newValue && !validatePassword(newValue)) {
-      error = "Password must be at least 6 characters";
+      error = "Password must be at least 4 characters";
     } else if ((name === "dob" || name === "doj") && newValue && !validateDate(newValue)) {
       error = "Date cannot be in the future";
     }
@@ -313,7 +315,7 @@ const EmployeePage = () => {
       if (!formData.mobile) {
         newErrors.mobile = "Mobile number is required";
       } else if (!validateMobile(formData.mobile)) {
-        newErrors.mobile = "Invalid mobile number (10 digits starting with 6-9)";
+        newErrors.mobile = "Invalid mobile number (10 digits required)";
       }
       
       if (formData.altContact && !validateMobile(formData.altContact)) {
@@ -327,7 +329,7 @@ const EmployeePage = () => {
       if (!editId && !formData.password) {
         newErrors.password = "Password is required for new employees";
       } else if (formData.password && !validatePassword(formData.password)) {
-        newErrors.password = "Password must be at least 6 characters";
+        newErrors.password = "Password must be at least 4 characters";
       }
       
       if (!editId && formData.password !== formData.confirmPassword) {
@@ -355,7 +357,7 @@ const EmployeePage = () => {
     
     if (Object.keys(stepErrors).length > 0) {
       setErrors(stepErrors);
-      toast.error("Please fix the errors before proceeding");
+      toast.error(Object.values(stepErrors)[0]);
       return;
     }
     
@@ -364,7 +366,7 @@ const EmployeePage = () => {
       const duplicateErrors = checkDuplicates();
       if (Object.keys(duplicateErrors).length > 0) {
         setErrors(prev => ({ ...prev, ...duplicateErrors }));
-        toast.error("Duplicate information found");
+        toast.error(Object.values(duplicateErrors)[0]);
         return;
       }
     }
@@ -381,7 +383,7 @@ const EmployeePage = () => {
     // Check duplicate email
     if (formData.email) {
       const duplicateEmail = employees.find(emp => 
-        emp.email.toLowerCase() === formData.email.toLowerCase() && 
+        emp.email && emp.email.toLowerCase() === formData.email.toLowerCase() && 
         emp.id !== editId
       );
       if (duplicateEmail) {
@@ -392,7 +394,7 @@ const EmployeePage = () => {
     // Check duplicate mobile
     if (formData.mobile) {
       const duplicateMobile = employees.find(emp => 
-        emp.mobile === formData.mobile && 
+        emp.mobile && emp.mobile === formData.mobile && 
         emp.id !== editId
       );
       if (duplicateMobile) {
@@ -452,7 +454,14 @@ const EmployeePage = () => {
     
     if (Object.keys(allErrors).length > 0) {
       setErrors(allErrors);
-      toast.error("Please fix all errors before submitting");
+      if (Object.keys(step1Errors).length > 0) {
+        setStep(1);
+      } else if (Object.keys(step2Errors).length > 0) {
+        setStep(2);
+      } else {
+        setStep(3);
+      }
+      toast.error(Object.values(allErrors)[0]);
       return;
     }
 
@@ -500,13 +509,13 @@ const EmployeePage = () => {
           method: "POST",
           body: fd,
         });
-        const data = await response.json();
-        if (data.success) {
+        const data = await response.json().catch(() => ({}));
+        if (response.ok && data.success) {
           toast.success("Employee added successfully!");
           fetchEmployees(); // Refresh list
           resetForm();
         } else {
-          toast.error(data.message || "Failed to add employee");
+          toast.error(data.message || `Failed to add employee (HTTP ${response.status})`);
         }
       }
     } catch (err) {

@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
-import { FaEdit, FaTrash, FaPlus } from "react-icons/fa";
+import { FaEdit, FaTrash, FaPlus, FaEye, FaPrint } from "react-icons/fa";
 import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { API_BASE } from "../config";
+import { printRecord } from "../utils/printUtils";
 
 const DepartmentPage = () => {
   const [departments, setDepartments] = useState([]);
@@ -170,6 +171,20 @@ const DepartmentPage = () => {
                   <td style={styles.td}>{dep.name}</td>
                   <td style={styles.td}>
                     <div style={styles.iconGroup}>
+                      <button
+                        onClick={() => alert(`Department Details\nID: ${dep.id}\nName: ${dep.name}`)}
+                        style={{ ...styles.actionButton, backgroundColor: "#17a2b8", color: "#fff" }}
+                      >
+                        <FaEye />
+                        <span style={styles.iconText}>View</span>
+                      </button>
+                      <button
+                        onClick={() => printRecord("Department Details", [{ label: "ID", value: dep.id }, { label: "Department Name", value: dep.name }])}
+                        style={{ ...styles.actionButton, backgroundColor: "#6c757d", color: "#fff" }}
+                      >
+                        <FaPrint />
+                        <span style={styles.iconText}>Print</span>
+                      </button>
                       <button
                         onClick={() => handleEdit(dep)}
                         style={{ ...styles.actionButton, ...styles.editButton }}

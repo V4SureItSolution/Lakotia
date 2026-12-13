@@ -28,7 +28,7 @@ const formatDeductionStart = (month, year) => {
 const SalaryReport = () => {
   const [records, setRecords] = useState([]);
   const [attendanceData, setAttendanceData] = useState([]);
-  const [month, setMonth] = useState("");
+  const [month, setMonth] = useState(String(new Date().getMonth() + 1));
   const [year, setYear] = useState(new Date().getFullYear());
   const [loading, setLoading] = useState(false);
   const [calculated, setCalculated] = useState(false);
@@ -483,9 +483,10 @@ const SalaryReport = () => {
     }
   }, [month, year]);
 
-  // When records change, update loans if month is selected
+  // When records change, update attendance summary & loans if month is selected
   useEffect(() => {
     if (month && year && records.length > 0) {
+      fetchAttendanceSummary();
       fetchLoansForMonth();
     }
   }, [records]);
@@ -745,6 +746,10 @@ const SalaryReport = () => {
 
             <button style={styles.saveBtn} onClick={saveSalary}>
               Save Salary
+            </button>
+
+            <button style={{ ...styles.saveBtn, backgroundColor: "#6c757d" }} onClick={() => window.print()}>
+              Print
             </button>
           </div>
         </div>

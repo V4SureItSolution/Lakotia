@@ -8,65 +8,86 @@ from datetime import datetime
 task_bp = Blueprint("task", __name__)
 
 # ✅ CREATE TASK - UPDATED WITH PO_NUMBER, BRAND_CODE, BATCH_NO
+def _to_int_or_none(val):
+    if val in (None, "", "null"):
+        return None
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
+
+
+def _to_str(val, default="", max_len=None):
+    if val is None:
+        return default
+    s = str(val)
+    return s[:max_len] if max_len else s
+
+
 @task_bp.route("/api/tasks", methods=["POST"])
 def create_task():
     try:
-        data = request.get_json()
+        data = request.get_json() or {}
         print("📥 Received task data:", data)
         
-        item_details = data.get("item_details", {})
+        item_details = data.get("item_details") or {}
         
         # Extract brand_code and batch_no from data
-        brand_code = data.get("brand_code") or item_details.get("brand_code", "")
-        batch_no = data.get("batch_no") or item_details.get("batch_no", "")
+        brand_code = _to_str(data.get("brand_code") or item_details.get("brand_code"), "", 100)
+        batch_no = _to_str(data.get("batch_no") or item_details.get("batch_no"), "", 100)
         
+        quotation_number = _to_str(
+            data.get("quotation_number") or item_details.get("quote_number") or item_details.get("quotation_number"),
+            "",
+            50,
+        )
+
         # Generate PO number if not provided
-        po_number = data.get("po_number", "").strip()
+        po_number = _to_str(data.get("po_number"), "", 100).strip()
         if not po_number:
             # Auto-generate PO number
             timestamp = datetime.utcnow().strftime("%y%m%d%H%M")
-            quotation_number = data.get("quotation_number") or item_details.get("quote_number") or item_details.get("quotation_number", "")
             quote_part = quotation_number[-4:] if quotation_number else "0000"
-            po_number = f"PO-{timestamp}-{quote_part}"
+            po_number = f"PO-{timestamp}-{quote_part}"[:100]
         
         # Create task with new fields
         task = Task(
             po_number=po_number,  # ✅ Auto-generated or provided
             
-            description=data.get("description", ""),
-            specification=data.get("specification", ""),
-            priority=data.get("priority", "Medium"),
-            dueDate=data.get("dueDate", ""),
-            assignedTo=data.get("assignedTo", ""),
-            assignedBy=data.get("assignedBy", ""),
-            assignedByEmail=data.get("assignedByEmail", ""),
+            description=_to_str(data.get("description"), ""),
+            specification=_to_str(data.get("specification"), ""),
+            priority=_to_str(data.get("priority") or "Medium", "Medium", 20),
+            dueDate=_to_str(data.get("dueDate"), "", 50),
+            assignedTo=_to_str(data.get("assignedTo"), "", 100),
+            assignedBy=_to_str(data.get("assignedBy"), "", 100),
+            assignedByEmail=_to_str(data.get("assignedByEmail"), "", 100),
             
             # Quotation details
-            quotation_id=data.get("quotation_id") or item_details.get("quotation_id"),
-            quotation_number=data.get("quotation_number") or item_details.get("quote_number") or item_details.get("quotation_number", ""),
-            company_name=data.get("company_name") or item_details.get("company_name", ""),
-            company_address=data.get("company_address") or item_details.get("company_address", ""),  # ✅ NEW
+            quotation_id=_to_int_or_none(data.get("quotation_id") or item_details.get("quotation_id")),
+            quotation_number=quotation_number,
+            company_name=_to_str(data.get("company_name") or item_details.get("company_name"), "", 100),
+            company_address=_to_str(data.get("company_address") or item_details.get("company_address"), ""),  # ✅ NEW
             
-            item_id=data.get("item_id") or item_details.get("id"),
-            item_name=data.get("item_name") or item_details.get("item_name", ""),
+            item_id=_to_int_or_none(data.get("item_id") or item_details.get("id")),
+            item_name=_to_str(data.get("item_name") or item_details.get("item_name"), "", 100),
             
             # Item details with brand and batch
-            supplier_part_no=data.get("supplier_part_no") or item_details.get("supplier_part_no", ""),
+            supplier_part_no=_to_str(data.get("supplier_part_no") or item_details.get("supplier_part_no"), "", 100),
             brand_code=brand_code,  # ✅ NEW
             batch_no=batch_no,      # ✅ NEW
-            hsn_sac=data.get("hsn_sac") or item_details.get("hsn_sac", ""),
-            cut_width=data.get("cut_width") or item_details.get("cut_width", ""),
-            length=data.get("length") or item_details.get("length", ""),
-            quantity=data.get("quantity") or item_details.get("quantity", ""),
-            unit=data.get("unit") or item_details.get("unit", "pcs"),
-            mrp=data.get("mrp") or item_details.get("mrp", ""),
-            material_type=data.get("material_type") or item_details.get("material_type", ""),
-            thickness=data.get("thickness") or item_details.get("thickness", ""),
+            hsn_sac=_to_str(data.get("hsn_sac") or item_details.get("hsn_sac"), "", 50),
+            cut_width=_to_str(data.get("cut_width") or item_details.get("cut_width"), "", 50),
+            length=_to_str(data.get("length") or item_details.get("length"), "", 50),
+            quantity=_to_str(data.get("quantity") or item_details.get("quantity"), "", 50),
+            unit=_to_str(data.get("unit") or item_details.get("unit") or "pcs", "pcs", 20),
+            mrp=_to_str(data.get("mrp") or item_details.get("mrp"), "", 50),
+            material_type=_to_str(data.get("material_type") or item_details.get("material_type"), "", 100),
+            thickness=_to_str(data.get("thickness") or item_details.get("thickness"), "", 50),
             
             # Task status
-            status=data.get("status", "Pending"),
-            status_check=data.get("status_check"),
-            note=data.get("note", ""),
+            status=_to_str(data.get("status") or "Pending", "Pending", 20),
+            status_check=_to_str(data.get("status_check"), None, 20) if data.get("status_check") else None,
+            note=_to_str(data.get("note"), ""),
             createdAt=datetime.utcnow(),
         )
         

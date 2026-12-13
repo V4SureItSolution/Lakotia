@@ -4,6 +4,7 @@ import "bootstrap/dist/css/bootstrap.min.css";
 import axios from "axios";
 import { API_BASE } from "../config";
 import { notifyDataChange, subscribeToDataSync } from "../utils/syncUtils";
+import { printRecord } from "../utils/printUtils";
 
 const API_URL = `${API_BASE}/tasks`;
 const API_EMPLOYEES = `${API_BASE}/employee/all`;
@@ -361,13 +362,16 @@ const TaskPage = () => {
         assignedByEmail: loggedInEmail,
         
         // Quotation and item info
-        quotation_id: formData.quotation_id,
+        quotation_id: formData.quotation_id || null,
         quotation_number: formData.quotation_number,
         company_name: formData.company_name,
-        company_address: formData.company_address || approvedItems.find(item => item.id.toString() === formData.item_id)?.company_address,
+        company_address:
+          formData.company_address ||
+          approvedItems.find((item) => String(item.id) === String(formData.item_id))?.company_address ||
+          "",
         
         // Item details
-        item_id: formData.item_id,
+        item_id: formData.item_id || null,
         item_name: formData.item_name,
         supplier_part_no: formData.supplier_part_no,
         cut_width: formData.cut_width,
@@ -422,7 +426,8 @@ const TaskPage = () => {
       
       // Refresh tasks
       const res = await axios.get(API_URL);
-      const filtered = res.data.filter(
+      const taskList = Array.isArray(res.data) ? res.data : [];
+      const filtered = taskList.filter(
         (task) => task.assignedByEmail === loggedInEmail && !task.is_finally_completed
       );
       setTasks(filtered);
@@ -434,6 +439,40 @@ const TaskPage = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleDeleteTask = async (taskId) => {
+    if (!window.confirm("Are you sure you want to delete this task?")) return;
+    try {
+      await axios.delete(`${API_URL}/${taskId}`);
+      setTasks((prev) => prev.filter((t) => t.id !== taskId));
+      notifyDataChange("TASK_UPDATED");
+    } catch (err) {
+      console.error("Error deleting task:", err);
+      alert(err.response?.data?.message || "Failed to delete task");
+    }
+  };
+
+  const handlePrintTask = (task) => {
+    printRecord(
+      `Task - ${task.po_number || task.id}`,
+      [
+        { label: "PO Number", value: task.po_number },
+        { label: "Item Name", value: task.item_name },
+        { label: "Company", value: task.company_name },
+        { label: "Quotation No", value: task.quotation_number },
+        { label: "Description", value: task.description },
+        { label: "Specification", value: task.specification },
+        { label: "Quantity", value: `${task.quantity || ""} ${task.unit || ""}`.trim() },
+        { label: "Priority", value: task.priority },
+        { label: "Status", value: task.status },
+        { label: "Assigned To", value: task.assignedTo },
+        { label: "Assigned By", value: task.assignedBy },
+        { label: "Created At", value: formatDateTime(task.createdAt) },
+        { label: "Note", value: task.note },
+      ],
+      task.company_name || ""
+    );
   };
 
   // Handle Edit
@@ -917,8 +956,12 @@ const TaskPage = () => {
                     <td>{task.assignedTo}</td>
                     <td>{formatDateTime(task.createdAt)}</td>
                     <td>
-                      <Button variant="warning" size="sm" onClick={() => handleEditTask(task)} className="me-1">✏️ Edit</Button>
-                      <Button variant="info" size="sm" onClick={() => handleViewTask(task)}>👁️ View</Button>
+                      <div className="d-flex gap-1 flex-wrap">
+                        <Button variant="warning" size="sm" onClick={() => handleEditTask(task)}>✏️ Edit</Button>
+                        <Button variant="info" size="sm" onClick={() => handleViewTask(task)}>👁️ View</Button>
+                        <Button variant="secondary" size="sm" onClick={() => handlePrintTask(task)}>🖨️ Print</Button>
+                        <Button variant="danger" size="sm" onClick={() => handleDeleteTask(task.id)}>🗑️ Delete</Button>
+                      </div>
                     </td>
                   </tr>
                 ))

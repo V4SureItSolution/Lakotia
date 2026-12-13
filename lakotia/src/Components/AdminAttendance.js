@@ -5,6 +5,7 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import "bootstrap/dist/css/bootstrap.min.css";
 import { API_BASE } from "../config";
+import { printRecord } from "../utils/printUtils";
 
 const API_URL = `${API_BASE}/attendance`;
 
@@ -15,19 +16,86 @@ const AttendancePage = () => {
   const [searchName, setSearchName] = useState("");
   const [dateFilter, setDateFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState({ date: "", check_in: "", check_out: "" });
+  const [viewRecord, setViewRecord] = useState(null);
+
+  const fetchAllAttendance = async () => {
+    const res = await fetch(API_URL);
+    const data = await res.json();
+    setAttendanceRecords(Array.isArray(data) ? data : []);
+    setFilteredRecords(Array.isArray(data) ? data : []);
+  };
 
   // ---------------------------
   // ⭐ FETCH ALL ATTENDANCE
   // ---------------------------
   useEffect(() => {
-    const fetchAllAttendance = async () => {
-      const res = await fetch(API_URL);
-      const data = await res.json();
-      setAttendanceRecords(data);
-      setFilteredRecords(data);
-    };
     fetchAllAttendance();
   }, []);
+
+  const handleEdit = (r) => {
+    setEditingId(r.id);
+    setEditForm({
+      date: r.date || "",
+      check_in: r.check_in || "",
+      check_out: r.check_out || "",
+    });
+  };
+
+  const handleSave = async (id) => {
+    try {
+      const res = await fetch(`${API_URL}/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editForm),
+      });
+      if (res.ok) {
+        setEditingId(null);
+        await fetchAllAttendance();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        alert(d.message || "Failed to update record");
+      }
+    } catch (err) {
+      alert(`Update error: ${err.message}`);
+    }
+  };
+
+  const handleDelete = async (id) => {
+    if (!window.confirm("Delete this attendance record?")) return;
+    try {
+      const res = await fetch(`${API_URL}/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        if (editingId === id) setEditingId(null);
+        await fetchAllAttendance();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        alert(d.message || "Failed to delete record");
+      }
+    } catch (err) {
+      alert(`Delete error: ${err.message}`);
+    }
+  };
+
+  const handlePrint = (r) => {
+    printRecord(
+      "Attendance Record",
+      [
+        { label: "ID", value: r.id },
+        { label: "Username", value: r.username },
+        { label: "Email", value: r.email },
+        { label: "Date", value: r.date },
+        { label: "Check In", value: r.check_in || "-" },
+        { label: "Check Out", value: r.check_out || "-" },
+        { label: "Duration", value: r.duration ? `${r.duration}h` : "-" },
+        { label: "Status", value: r.status || "-" },
+        { label: "Location In", value: r.location_in?.address || JSON.stringify(r.location_in || "-") },
+        { label: "Location Out", value: r.location_out?.address || JSON.stringify(r.location_out || "-") },
+      ],
+      `${r.username || ""} (${r.email || ""})`
+    );
+  };
 
   // ---------------------------
   // ⭐ APPLY FILTERS
@@ -218,32 +286,119 @@ const AttendancePage = () => {
               <th>Device Out</th>
               <th>Location In</th>
               <th>Location Out</th>
+              <th>Actions</th>
             </tr>
           </thead>
 
           <tbody>
 
-            {filteredRecords.map((r) => (
+            {filteredRecords.map((r) => {
+              const isEditing = editingId === r.id;
+              return (
               <tr key={r.id}>
                 <td>{r.id}</td>
                 <td>{r.username}</td>
-                <td>{r.date}</td>
-                <td>{r.check_in || "-"}</td>
-                <td>{r.check_out || "-"}</td>
+                <td>
+                  {isEditing ? (
+                    <input
+                      type="date"
+                      className="form-control form-control-sm"
+                      value={editForm.date}
+                      onChange={(e) => setEditForm((p) => ({ ...p, date: e.target.value }))}
+                    />
+                  ) : (
+                    r.date
+                  )}
+                </td>
+                <td>
+                  {isEditing ? (
+                    <input
+                      type="text"
+                      className="form-control form-control-sm"
+                      value={editForm.check_in}
+                      onChange={(e) => setEditForm((p) => ({ ...p, check_in: e.target.value }))}
+                    />
+                  ) : (
+                    r.check_in || "-"
+                  )}
+                </td>
+                <td>
+                  {isEditing ? (
+                    <input
+                      type="text"
+                      className="form-control form-control-sm"
+                      value={editForm.check_out}
+                      onChange={(e) => setEditForm((p) => ({ ...p, check_out: e.target.value }))}
+                    />
+                  ) : (
+                    r.check_out || "-"
+                  )}
+                </td>
                 <td>{r.duration || "-"}</td>
                 <td>{statusChip(r.status)}</td>
                 <td>{JSON.stringify(r.device_in)}</td>
                 <td>{JSON.stringify(r.device_out)}</td>
                 <td>{JSON.stringify(r.location_in)}</td>
                 <td>{JSON.stringify(r.location_out)}</td>
+                <td>
+                  <div className="d-flex gap-1 flex-wrap">
+                    <button className="btn btn-info btn-sm" onClick={() => setViewRecord(r)}>
+                      View
+                    </button>
+                    {!isEditing ? (
+                      <button className="btn btn-warning btn-sm" onClick={() => handleEdit(r)}>
+                        Edit
+                      </button>
+                    ) : (
+                      <button className="btn btn-success btn-sm" onClick={() => handleSave(r.id)}>
+                        Save
+                      </button>
+                    )}
+                    <button className="btn btn-danger btn-sm" onClick={() => handleDelete(r.id)}>
+                      Delete
+                    </button>
+                    <button className="btn btn-secondary btn-sm" onClick={() => handlePrint(r)}>
+                      Print
+                    </button>
+                  </div>
+                </td>
               </tr>
-            ))}
+              );
+            })}
 
           </tbody>
 
         </table>
 
       </div>
+
+      {viewRecord && (
+        <div className="modal show d-block" style={{ backgroundColor: "rgba(0,0,0,0.5)" }}>
+          <div className="modal-dialog modal-lg">
+            <div className="modal-content">
+              <div className="modal-header">
+                <h5 className="modal-title">Attendance Details (#{viewRecord.id})</h5>
+                <button className="btn-close" onClick={() => setViewRecord(null)}></button>
+              </div>
+              <div className="modal-body">
+                <p><strong>Username:</strong> {viewRecord.username}</p>
+                <p><strong>Email:</strong> {viewRecord.email}</p>
+                <p><strong>Date:</strong> {viewRecord.date}</p>
+                <p><strong>Check In:</strong> {viewRecord.check_in || "-"}</p>
+                <p><strong>Check Out:</strong> {viewRecord.check_out || "-"}</p>
+                <p><strong>Duration:</strong> {viewRecord.duration || "-"}</p>
+                <p><strong>Status:</strong> {viewRecord.status || "-"}</p>
+                <p><strong>Location In:</strong> {viewRecord.location_in?.address || JSON.stringify(viewRecord.location_in || "-")}</p>
+                <p><strong>Location Out:</strong> {viewRecord.location_out?.address || JSON.stringify(viewRecord.location_out || "-")}</p>
+              </div>
+              <div className="modal-footer">
+                <button className="btn btn-secondary" onClick={() => handlePrint(viewRecord)}>Print</button>
+                <button className="btn btn-primary" onClick={() => setViewRecord(null)}>Close</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MOBILE RESPONSIVE CSS */}
       <style>{`

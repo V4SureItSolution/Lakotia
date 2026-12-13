@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { FaEdit, FaTrash, FaPlus } from "react-icons/fa";
+import { FaEdit, FaTrash, FaPlus, FaEye, FaPrint } from "react-icons/fa";
 import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { API_BASE } from "../config";
+import { printRecord } from "../utils/printUtils";
 
 const API_URL = `${API_BASE}/designations`;
 
@@ -172,6 +173,20 @@ const DesignationPage = () => {
                   <td style={styles.td}>{d.name}</td>
                   <td style={styles.td}>
                     <div style={styles.iconGroup}>
+                      <button
+                        onClick={() => alert(`Designation Details\nID: ${d.id}\nName: ${d.name}`)}
+                        style={{ ...styles.actionButton, backgroundColor: "#17a2b8", color: "#fff" }}
+                      >
+                        <FaEye />
+                        <span style={styles.iconText}>View</span>
+                      </button>
+                      <button
+                        onClick={() => printRecord("Designation Details", [{ label: "ID", value: d.id }, { label: "Designation Name", value: d.name }])}
+                        style={{ ...styles.actionButton, backgroundColor: "#6c757d", color: "#fff" }}
+                      >
+                        <FaPrint />
+                        <span style={styles.iconText}>Print</span>
+                      </button>
                       <button
                         onClick={() => handleEdit(d)}
                         style={{ ...styles.actionButton, ...styles.editButton }}

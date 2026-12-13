@@ -9,34 +9,20 @@ import {
   Alert,
   Badge,
   Modal,
+  Form,
 } from "react-bootstrap";
 import "bootstrap/dist/css/bootstrap.min.css";
 import { API_BASE } from "../config";
 
 const API_URL = `${API_BASE}/attendance`; // Flask backend base URL
 
-const OFFICE_LAT = 22.5726; // ✅ Change to your office latitude
-const OFFICE_LON = 88.3639; // ✅ Change to your office longitude
-const MAX_DISTANCE_METERS = 500;
-
-function getDistanceMeters(lat1, lon1, lat2, lon2) {
-  const R = 6371000;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 const Attendance = () => {
-  const username = localStorage.getItem("username") || "Employee";
-  const email = localStorage.getItem("email") || "";
-  const userType = localStorage.getItem("usertype") || "";
+  const loggedInUsername = localStorage.getItem("username") || "Employee";
+  const loggedInEmail = localStorage.getItem("email") || "";
+  const loggedInUserType = localStorage.getItem("usertype") || "";
 
+  const [employees, setEmployees] = useState([]);
+  const [selectedEmail, setSelectedEmail] = useState(loggedInEmail);
   const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [currentStatus, setCurrentStatus] = useState("offline");
   const [activeRecordId, setActiveRecordId] = useState(null);
@@ -45,6 +31,39 @@ const Attendance = () => {
   const [selectedRecordLocations, setSelectedRecordLocations] = useState(null);
   const [activeLocTab, setActiveLocTab] = useState("in");
   const [loading, setLoading] = useState(false);
+  const [currentLocation, setCurrentLocation] = useState(null);
+  const [detectingLocation, setDetectingLocation] = useState(false);
+  const [editingRecordId, setEditingRecordId] = useState(null);
+  const [editForm, setEditForm] = useState({ date: "", check_in: "", check_out: "" });
+
+  const selectedEmployee = employees.find((emp) => emp.email === selectedEmail);
+  const email = selectedEmployee?.email || selectedEmail || loggedInEmail;
+  const username =
+    selectedEmployee?.name ||
+    (email === loggedInEmail ? loggedInUsername : email || "Employee");
+  const userType =
+    selectedEmployee?.userType ||
+    (email === loggedInEmail ? loggedInUserType : "");
+
+  // Fetch all added employees for selection
+  useEffect(() => {
+    const fetchEmployees = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/employee/all`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const empList = Array.isArray(data) ? data : [];
+        setEmployees(empList);
+        if (!selectedEmail && empList.length > 0) {
+          setSelectedEmail(empList[0].email || "");
+        }
+      } catch (err) {
+        console.error("Error fetching employees:", err);
+      }
+    };
+    fetchEmployees();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 🕒 Live clock
   useEffect(() => {
@@ -54,7 +73,12 @@ const Attendance = () => {
 
   // 🔄 Fetch attendance by email
   const fetchAttendance = async () => {
-    if (!email) return;
+    if (!email) {
+      setAttendanceRecords([]);
+      setCurrentStatus("offline");
+      setActiveRecordId(null);
+      return;
+    }
     try {
       const res = await fetch(`${API_URL}/email/${encodeURIComponent(email)}`);
       if (!res.ok) throw new Error("Failed to fetch attendance");
@@ -92,7 +116,7 @@ const Attendance = () => {
     return { userAgent, platform, deviceType };
   };
 
-  // 📍 Get high-accuracy user coordinates using watchPosition
+  // 📍 Get high-accuracy user coordinates using watchPosition, with standard-accuracy fallback
   const getPosition = () => {
     return new Promise((resolve, reject) => {
       if (!("geolocation" in navigator)) {
@@ -117,15 +141,26 @@ const Attendance = () => {
             accuracy: Math.round(pos.coords.accuracy || 0),
           });
         } else {
-          reject(err || new Error("Unable to get accurate location"));
+          // Fallback to standard network/Wi-Fi location if high-accuracy GPS failed
+          navigator.geolocation.getCurrentPosition(
+            (fallbackPos) => {
+              resolve({
+                lat: fallbackPos.coords.latitude,
+                lon: fallbackPos.coords.longitude,
+                accuracy: Math.round(fallbackPos.coords.accuracy || 0),
+              });
+            },
+            (fallbackErr) => reject(fallbackErr || err || new Error("Unable to get location")),
+            { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+          );
         }
       };
 
-      // Wait up to 4s to refine GPS fix once we have at least one reading
+      // Wait up to 3s to refine GPS fix once we have at least one reading
       let collectTimer = null;
       const hardTimer = setTimeout(() => {
         finish(bestPos, new Error("Location request timed out"));
-      }, 15000);
+      }, 10000);
 
       watchId = navigator.geolocation.watchPosition(
         (pos) => {
@@ -137,11 +172,11 @@ const Attendance = () => {
             finish(bestPos);
             return;
           }
-          // Otherwise wait up to 4s from first fix for a better reading
+          // Otherwise wait up to 3s from first fix for a better reading
           if (!collectTimer) {
             collectTimer = setTimeout(() => {
               finish(bestPos);
-            }, 4000);
+            }, 3000);
           }
         },
         (err) => {
@@ -151,22 +186,79 @@ const Attendance = () => {
             finish(null, err);
           }
         },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
       );
     });
   };
 
-  // 🌍 Reverse geocode to address
+  // 🌍 Reverse geocode to address (Nominatim with BigDataCloud fallback)
   const getAddressFromCoords = async (lat, lon) => {
     try {
       const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1`;
       const resp = await fetch(url);
-      const data = await resp.json();
-      return data.display_name || `Lat: ${lat}, Lon: ${lon}`;
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data?.display_name) return data.display_name;
+      }
     } catch {
-      return `Lat: ${lat}, Lon: ${lon}`;
+      // Fall through to secondary reverse geocoder
+    }
+
+    try {
+      const fallbackUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`;
+      const resp = await fetch(fallbackUrl);
+      if (resp.ok) {
+        const data = await resp.json();
+        const parts = [
+          data.locality,
+          data.city,
+          data.principalSubdivision,
+          data.countryName,
+        ].filter(Boolean);
+        if (parts.length > 0) return Array.from(new Set(parts)).join(", ");
+      }
+    } catch {
+      // Fall through to coordinate string
+    }
+
+    return `Lat: ${Number(lat).toFixed(6)}, Lon: ${Number(lon).toFixed(6)}`;
+  };
+
+  // Detect & preview current location
+  const detectCurrentLocation = async () => {
+    setDetectingLocation(true);
+    try {
+      const pos = await getPosition();
+      const address = await getAddressFromCoords(pos.lat, pos.lon);
+      const locObj = {
+        lat: pos.lat,
+        lon: pos.lon,
+        accuracy: pos.accuracy,
+        address,
+      };
+      setCurrentLocation(locObj);
+      return locObj;
+    } catch (err) {
+      console.warn("Location detection error:", err);
+      setCurrentLocation({
+        lat: null,
+        lon: null,
+        accuracy: null,
+        address:
+          err?.code === 1
+            ? "Location permission denied (please allow location access in browser)"
+            : "Location unavailable",
+      });
+      return null;
+    } finally {
+      setDetectingLocation(false);
     }
   };
+
+  useEffect(() => {
+    detectCurrentLocation();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ✅ Handle Check-In (Allows multiple check-ins per day)
   const handleCheckIn = async () => {
@@ -175,23 +267,11 @@ const Attendance = () => {
 
     setLoading(true);
     try {
-      let lat = null, lon = null, accuracy = null, address = "Location unavailable";
-      try {
-        const pos = await getPosition();
-        lat = pos.lat;
-        lon = pos.lon;
-        accuracy = pos.accuracy;
-        const dist = getDistanceMeters(lat, lon, OFFICE_LAT, OFFICE_LON);
-        if (dist > MAX_DISTANCE_METERS) {
-          setMessage(`⚠️ You are ${Math.round(dist)}m away from office. Must be within 500m to check in.`);
-          setLoading(false);
-          setTimeout(() => setMessage(""), 6000);
-          return;
-        }
-        address = await getAddressFromCoords(lat, lon);
-      } catch (locErr) {
-        console.warn("Could not retrieve precise location:", locErr);
-      }
+      const detected = await detectCurrentLocation();
+      const lat = detected?.lat ?? null;
+      const lon = detected?.lon ?? null;
+      const accuracy = detected?.accuracy ?? null;
+      const address = detected?.address || "Location unavailable";
 
       const deviceInfo = getDeviceInfo();
 
@@ -236,16 +316,11 @@ const Attendance = () => {
 
     setLoading(true);
     try {
-      let lat = null, lon = null, accuracy = null, address = "Location unavailable";
-      try {
-        const pos = await getPosition();
-        lat = pos.lat;
-        lon = pos.lon;
-        accuracy = pos.accuracy;
-        address = await getAddressFromCoords(lat, lon);
-      } catch (locErr) {
-        console.warn("Could not retrieve precise location:", locErr);
-      }
+      const detected = await detectCurrentLocation();
+      const lat = detected?.lat ?? null;
+      const lon = detected?.lon ?? null;
+      const accuracy = detected?.accuracy ?? null;
+      const address = detected?.address || "Location unavailable";
 
       const deviceInfo = getDeviceInfo();
 
@@ -285,6 +360,120 @@ const Attendance = () => {
     setTimeout(() => setMessage(""), 5000);
   };
 
+  // ✏️ Start editing an attendance row
+  const handleEditRecord = (record) => {
+    setEditingRecordId(record.id);
+    setEditForm({
+      date: record.date || "",
+      check_in: record.check_in || "",
+      check_out: record.check_out || "",
+    });
+  };
+
+  // 💾 Save edited attendance row
+  const handleSaveRecord = async (recordId) => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/${recordId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editForm),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setEditingRecordId(null);
+        await fetchAttendance();
+        setMessage("✅ Attendance record updated successfully");
+      } else {
+        setMessage(data.message || "Failed to update attendance");
+      }
+    } catch (err) {
+      console.error("Update attendance error:", err);
+      setMessage(`Update error: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+    setTimeout(() => setMessage(""), 5000);
+  };
+
+  // 🗑️ Delete attendance row
+  const handleDeleteRecord = async (recordId) => {
+    if (!window.confirm("Are you sure you want to delete this attendance record?")) {
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/${recordId}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (editingRecordId === recordId) {
+          setEditingRecordId(null);
+        }
+        await fetchAttendance();
+        setMessage("✅ Attendance record deleted successfully");
+      } else {
+        setMessage(data.message || "Failed to delete attendance");
+      }
+    } catch (err) {
+      console.error("Delete attendance error:", err);
+      setMessage(`Delete error: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+    setTimeout(() => setMessage(""), 5000);
+  };
+
+  // 🖨️ Print attendance row
+  const handlePrintRecord = (record) => {
+    const printWindow = window.open("", "_blank", "width=800,height=600");
+    if (!printWindow) {
+      alert("Please allow popups to print the attendance record.");
+      return;
+    }
+    const safe = (val) =>
+      String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    const html = `
+      <html>
+        <head>
+          <title>Attendance Record - ${safe(record.username || username)}</title>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 24px; color: #222; }
+            h2 { margin-bottom: 4px; }
+            p.sub { color: #555; margin-top: 0; }
+            table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+            th, td { border: 1px solid #ccc; padding: 10px; text-align: left; }
+            th { background: #f4f4f4; width: 30%; }
+          </style>
+        </head>
+        <body>
+          <h2>Attendance Record</h2>
+          <p class="sub">${safe(record.username || username)} (${safe(record.email || email)})</p>
+          <table>
+            <tr><th>Date</th><td>${safe(record.date)}</td></tr>
+            <tr><th>Session</th><td>Session #${getSessionNumber(record)}</td></tr>
+            <tr><th>Check In</th><td>${safe(record.check_in || "-")}</td></tr>
+            <tr><th>Check-In Device</th><td>${safe(renderDevice(record.device_in))}</td></tr>
+            <tr><th>Check-In Location</th><td>${safe(renderLocation(record.location_in))}</td></tr>
+            <tr><th>Check Out</th><td>${safe(record.check_out || "-")}</td></tr>
+            <tr><th>Check-Out Device</th><td>${safe(record.check_out ? renderDevice(record.device_out) : "-")}</td></tr>
+            <tr><th>Check-Out Location</th><td>${safe(record.check_out ? renderLocation(record.location_out) : "-")}</td></tr>
+            <tr><th>Duration</th><td>${record.duration ? `${safe(record.duration)}h` : "-"}</td></tr>
+            <tr><th>Status</th><td>${record.status === "checked-in" ? "In Progress" : "Completed"}</td></tr>
+          </table>
+          <script>window.onload = function() { window.print(); };</script>
+        </body>
+      </html>
+    `;
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+  };
+
   // 🕓 Total Hours Today across all sessions
   const todayDate = new Date().toISOString().split("T")[0];
   const todayRecords = attendanceRecords.filter((r) => r.date === todayDate);
@@ -311,8 +500,16 @@ const Attendance = () => {
       ? `${device.deviceType || "-"} (${device.platform || "-"})`
       : "N/A";
 
-  const renderLocation = (loc) =>
-    loc ? loc.address || `Lat: ${loc.lat}, Lon: ${loc.lon}` : "N/A";
+  const renderLocation = (loc) => {
+    if (!loc) return "N/A";
+    const baseText =
+      loc.address && loc.address !== "Location unavailable"
+        ? loc.address
+        : loc.lat && loc.lon
+        ? `Lat: ${Number(loc.lat).toFixed(6)}, Lon: ${Number(loc.lon).toFixed(6)}`
+        : loc.address || "Location unavailable";
+    return loc.accuracy ? `${baseText} (±${loc.accuracy}m)` : baseText;
+  };
 
   return (
     <Container className="mt-4">
@@ -323,6 +520,28 @@ const Attendance = () => {
           {/* Status Card */}
           <Card className="mb-4 shadow-sm">
             <Card.Body>
+              {employees.length > 0 && (
+                <Form.Group className="mb-3">
+                  <Form.Label className="fw-bold">Select Employee</Form.Label>
+                  <Form.Select
+                    value={selectedEmail}
+                    onChange={(e) => setSelectedEmail(e.target.value)}
+                  >
+                    {loggedInEmail &&
+                      !employees.some((emp) => emp.email === loggedInEmail) && (
+                        <option value={loggedInEmail}>
+                          {loggedInUsername} ({loggedInEmail})
+                        </option>
+                      )}
+                    {employees.map((emp) => (
+                      <option key={emp.id} value={emp.email}>
+                        {emp.name} ({emp.email})
+                        {emp.department ? ` - ${emp.department}` : ""}
+                      </option>
+                    ))}
+                  </Form.Select>
+                </Form.Group>
+              )}
               <Row className="align-items-center">
                 <Col md={6}>
                   <h5>Current Time: {currentTime.toLocaleTimeString()}</h5>
@@ -338,6 +557,25 @@ const Attendance = () => {
                       User Type: <Badge bg="info" text="dark">{userType}</Badge>
                     </h6>
                   )}
+                  <div className="mt-2">
+                    <small className="text-muted">
+                      <strong>Current Location:</strong>{" "}
+                      {detectingLocation
+                        ? "Detecting location..."
+                        : currentLocation
+                        ? renderLocation(currentLocation)
+                        : "Waiting for location..."}
+                    </small>{" "}
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="p-0 ms-1 align-baseline"
+                      onClick={detectCurrentLocation}
+                      disabled={detectingLocation}
+                    >
+                      Refresh
+                    </Button>
+                  </div>
                 </Col>
                 <Col md={6} className="text-end">
                   <Badge
@@ -421,39 +659,82 @@ const Attendance = () => {
                         <th>Check Out</th>
                         <th>Duration</th>
                         <th>Status</th>
-                        <th>View</th>
+                        <th>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {attendanceRecords.map((r) => (
+                      {attendanceRecords.map((r) => {
+                        const isEditing = editingRecordId === r.id;
+                        return (
                         <tr key={r.id}>
-                          <td>{r.date}</td>
+                          <td>
+                            {isEditing ? (
+                              <Form.Control
+                                type="date"
+                                size="sm"
+                                value={editForm.date}
+                                onChange={(e) =>
+                                  setEditForm((prev) => ({ ...prev, date: e.target.value }))
+                                }
+                              />
+                            ) : (
+                              r.date
+                            )}
+                          </td>
                           <td>
                             <Badge bg="secondary">
                               Session #{getSessionNumber(r)}
                             </Badge>
                           </td>
                           <td>
-                            {r.check_in || "-"}
-                            <br />
-                            <small>Device: {renderDevice(r.device_in)}</small>
-                            <br />
-                            <small>
-                              Location: {renderLocation(r.location_in)}
-                            </small>
+                            {isEditing ? (
+                              <Form.Control
+                                type="text"
+                                size="sm"
+                                value={editForm.check_in}
+                                placeholder="e.g. 09:00:00 AM"
+                                onChange={(e) =>
+                                  setEditForm((prev) => ({ ...prev, check_in: e.target.value }))
+                                }
+                              />
+                            ) : (
+                              <>
+                                {r.check_in || "-"}
+                                <br />
+                                <small>Device: {renderDevice(r.device_in)}</small>
+                                <br />
+                                <small>
+                                  Location: {renderLocation(r.location_in)}
+                                </small>
+                              </>
+                            )}
                           </td>
                           <td>
-                            {r.check_out || "-"}
-                            {r.check_out && (
+                            {isEditing ? (
+                              <Form.Control
+                                type="text"
+                                size="sm"
+                                value={editForm.check_out}
+                                placeholder="e.g. 06:00:00 PM"
+                                onChange={(e) =>
+                                  setEditForm((prev) => ({ ...prev, check_out: e.target.value }))
+                                }
+                              />
+                            ) : (
                               <>
-                                <br />
-                                <small>
-                                  Device: {renderDevice(r.device_out)}
-                                </small>
-                                <br />
-                                <small>
-                                  Location: {renderLocation(r.location_out)}
-                                </small>
+                                {r.check_out || "-"}
+                                {r.check_out && (
+                                  <>
+                                    <br />
+                                    <small>
+                                      Device: {renderDevice(r.device_out)}
+                                    </small>
+                                    <br />
+                                    <small>
+                                      Location: {renderLocation(r.location_out)}
+                                    </small>
+                                  </>
+                                )}
                               </>
                             )}
                           </td>
@@ -472,35 +753,72 @@ const Attendance = () => {
                             </Badge>
                           </td>
                           <td className="text-center">
-                            <Button
-                              variant="info"
-                              size="sm"
-                              onClick={() => {
-                                const validIn =
-                                  r.location_in && r.location_in.lat && r.location_in.lon
-                                    ? r.location_in
-                                    : null;
-                                const validOut =
-                                  r.location_out && r.location_out.lat && r.location_out.lon
-                                    ? r.location_out
-                                    : null;
-                                if (validIn || validOut) {
-                                  setSelectedRecordLocations({
-                                    in: validIn,
-                                    out: validOut,
-                                    date: r.date,
-                                  });
-                                  setActiveLocTab(validOut ? "out" : "in");
-                                } else {
-                                  alert("Location data not available for this record.");
-                                }
-                              }}
-                            >
-                              View Map
-                            </Button>
+                            <div className="d-flex gap-1 justify-content-center flex-wrap">
+                              {!isEditing ? (
+                                <Button
+                                  variant="warning"
+                                  size="sm"
+                                  onClick={() => handleEditRecord(r)}
+                                  disabled={loading}
+                                >
+                                  Edit
+                                </Button>
+                              ) : (
+                                <Button
+                                  variant="success"
+                                  size="sm"
+                                  onClick={() => handleSaveRecord(r.id)}
+                                  disabled={loading}
+                                >
+                                  Save
+                                </Button>
+                              )}
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                onClick={() => handleDeleteRecord(r.id)}
+                                disabled={loading}
+                              >
+                                Delete
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => handlePrintRecord(r)}
+                              >
+                                Print
+                              </Button>
+                              <Button
+                                variant="info"
+                                size="sm"
+                                onClick={() => {
+                                  const validIn =
+                                    r.location_in && r.location_in.lat && r.location_in.lon
+                                      ? r.location_in
+                                      : null;
+                                  const validOut =
+                                    r.location_out && r.location_out.lat && r.location_out.lon
+                                      ? r.location_out
+                                      : null;
+                                  if (validIn || validOut) {
+                                    setSelectedRecordLocations({
+                                      in: validIn,
+                                      out: validOut,
+                                      date: r.date,
+                                    });
+                                    setActiveLocTab(validOut ? "out" : "in");
+                                  } else {
+                                    alert("Location data not available for this record.");
+                                  }
+                                }}
+                              >
+                                View Map
+                              </Button>
+                            </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </Table>
                 </div>

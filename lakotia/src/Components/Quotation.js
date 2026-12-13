@@ -950,6 +950,28 @@ export default function QuotationModal() {
     setShowCompanyModal(true);
   };
 
+  const addItemViaPopup = () => {
+    setItemSearchTerm("");
+    setSearchResults([]);
+    setShowResults(false);
+    setSelectedStockItem(null);
+    setNewItemCutWidth("");
+    setNewItemLength("");
+    setNewItemCount("1");
+    setNewItemQuantity("1");
+    setNewItemBatchCode("");
+    setAvailableBatchCodes([]);
+    setNewItemDiscount("0");
+    setNewItemDiscountType("amount");
+    setNewItemPackingCharges("0");
+    setNewItemFreightCharges("0");
+    setNewItemCustomerDescription("");
+    setNewItemSupplierPartNo("");
+    setNewItemBrandCode("");
+    setNewItemProfitPercentage("20");
+    setShowItemPopup(true);
+  };
+
   function handleItemChange(index, field, value) {
     setItems(prevItems => {
       const updatedItems = [...prevItems];
@@ -2120,6 +2142,7 @@ export default function QuotationModal() {
                 <img src="${companyLogo}" alt="Company Logo" class="company-logo">
               </div>
               <div class="col-6 issuer-details">
+                <h6 class="mb-0 text-uppercase text-muted">From:</h6>
                 <h2 class="mb-1">${issuer.name}</h2>
                 <p>${issuer.address}</p>
                 <p>Phone: ${issuer.phone} | Website: ${issuer.website}</p>
@@ -2150,16 +2173,6 @@ export default function QuotationModal() {
               <p class="mb-1"><strong>Delivery Terms:</strong> ${getQuotationDeliveryTerms(quotation) || ''}</p>
               ${(quotation.transport || quotation.issuer_details?.transport) ? `<p class="mb-1"><strong>Transport:</strong> ${quotation.transport || quotation.issuer_details?.transport}</p>` : ''}
               ${quotation.cc_email || quotation.ccEmail ? `<p class="mb-1">CC: ${quotation.cc_email || quotation.ccEmail} <span class="cc-badge">CC</span></p>` : ''}
-            </div>
-          </div></p>
-              <p class="mb-1">Phone: ${quotation.contact_mobile || quotation.contactMob}</p>
-              <p class="mb-1">Email: ${quotation.contact_email || quotation.contactEmail}</p>
-              ${getQuotationPaymentTerms(quotation) ? `
-                <p class="mb-1"><strong>Payment Terms:</strong> ${getQuotationPaymentTerms(quotation)}</p>
-              ` : ''}
-              ${quotation.cc_email || quotation.ccEmail ? `
-                <p class="mb-1">CC: ${quotation.cc_email || quotation.ccEmail} <span class="cc-badge">CC</span></p>
-              ` : ''}
             </div>
           </div>
           
@@ -4414,6 +4427,7 @@ export default function QuotationModal() {
                           />
                         </div>
                         <div className="col-6">
+                          <h6 className="mb-0 text-uppercase text-muted">From:</h6>
                           <h2 className="mb-1 mobile-text-small">{issuer.name}</h2>
                           <div style={{ fontSize: '0.84rem', lineHeight: '1.3' }}>
                             <p className="mb-0 mobile-text-small">{issuer.address}</p>
@@ -4442,11 +4456,37 @@ export default function QuotationModal() {
                         <p className="mb-1 mobile-text-small">Email: {contactEmail}</p>
                       </div>
                       <div className="col-6">
-                        {paymentTerms && (<p className="mb-1 mobile-text-small"><strong>Payment Terms:</strong> {paymentTerms}</p>)}
-                        {deliveryTerms && (<p className="mb-1 mobile-text-small"><strong>Delivery Terms:</strong> {deliveryTerms}</p>)}
-                        {transport && (<p className="mb-1 mobile-text-small"><strong>Transport:</strong> {transport}</p>)}
+                        <div className="mb-2 d-flex align-items-center gap-2">
+                          <label className="form-label fw-bold mb-0 text-nowrap mobile-text-small" style={{ minWidth: '115px' }}>Payment Terms:</label>
+                          <input
+                            type="text"
+                            className="form-control form-control-sm"
+                            value={paymentTerms}
+                            onChange={(e) => setPaymentTerms(e.target.value)}
+                            placeholder="Enter payment terms"
+                          />
+                        </div>
+                        <div className="mb-2 d-flex align-items-center gap-2">
+                          <label className="form-label fw-bold mb-0 text-nowrap mobile-text-small" style={{ minWidth: '115px' }}>Delivery Terms:</label>
+                          <input
+                            type="text"
+                            className="form-control form-control-sm"
+                            value={deliveryTerms}
+                            onChange={(e) => setDeliveryTerms(e.target.value)}
+                            placeholder="Enter delivery terms"
+                          />
+                        </div>
+                        <div className="mb-2 d-flex align-items-center gap-2">
+                          <label className="form-label fw-bold mb-0 text-nowrap mobile-text-small" style={{ minWidth: '115px' }}>Transport:</label>
+                          <input
+                            type="text"
+                            className="form-control form-control-sm"
+                            value={transport}
+                            onChange={(e) => setTransport(e.target.value)}
+                            placeholder="Enter transport details"
+                          />
+                        </div>
                         {ccEmail && (<p className="mb-1 mobile-text-small">CC: {ccEmail}</p>)}
-                      </div>
                       </div>
                     </div>
 
@@ -4563,6 +4603,19 @@ export default function QuotationModal() {
                         value={deliveryTerms}
                         onChange={(e) => setDeliveryTerms(e.target.value)}
                         placeholder="Enter delivery terms (e.g. Within 7-10 business days / Ex-Factory)"
+                      />
+                    </div>
+
+                    <div className="p-2 mb-2 rounded d-flex align-items-center gap-2" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6' }}>
+                      <label className="form-label fw-bold mb-0 text-nowrap mobile-text-small">
+                        <i className="bi bi-box-seam me-1 text-primary"></i>Transport:
+                      </label>
+                      <input
+                        type="text"
+                        className="form-control form-control-sm"
+                        value={transport}
+                        onChange={(e) => setTransport(e.target.value)}
+                        placeholder="Enter transport details manually"
                       />
                     </div>
 
@@ -5200,6 +5253,7 @@ export default function QuotationModal() {
                           />
                         </div>
                         <div className="col-6">
+                          <h6 className="mb-0 text-uppercase text-muted">From:</h6>
                           <h2 className="mb-1 mobile-text-small">{issuer.name}</h2>
                           <div style={{ fontSize: '0.84rem', lineHeight: '1.3' }}>
                             <p className="mb-0 mobile-text-small">{issuer.address}</p>
@@ -5228,9 +5282,36 @@ export default function QuotationModal() {
                         <p className="mb-1 mobile-text-small">Email: {contactEmail}</p>
                       </div>
                       <div className="col-6">
-                        {paymentTerms && (<p className="mb-1 mobile-text-small"><strong>Payment Terms:</strong> {paymentTerms}</p>)}
-                        {deliveryTerms && (<p className="mb-1 mobile-text-small"><strong>Delivery Terms:</strong> {deliveryTerms}</p>)}
-                        {transport && (<p className="mb-1 mobile-text-small"><strong>Transport:</strong> {transport}</p>)}
+                        <div className="mb-2 d-flex align-items-center gap-2">
+                          <label className="form-label fw-bold mb-0 text-nowrap mobile-text-small" style={{ minWidth: '115px' }}>Payment Terms:</label>
+                          <input
+                            type="text"
+                            className="form-control form-control-sm"
+                            value={paymentTerms}
+                            onChange={(e) => setPaymentTerms(e.target.value)}
+                            placeholder="Enter payment terms"
+                          />
+                        </div>
+                        <div className="mb-2 d-flex align-items-center gap-2">
+                          <label className="form-label fw-bold mb-0 text-nowrap mobile-text-small" style={{ minWidth: '115px' }}>Delivery Terms:</label>
+                          <input
+                            type="text"
+                            className="form-control form-control-sm"
+                            value={deliveryTerms}
+                            onChange={(e) => setDeliveryTerms(e.target.value)}
+                            placeholder="Enter delivery terms"
+                          />
+                        </div>
+                        <div className="mb-2 d-flex align-items-center gap-2">
+                          <label className="form-label fw-bold mb-0 text-nowrap mobile-text-small" style={{ minWidth: '115px' }}>Transport:</label>
+                          <input
+                            type="text"
+                            className="form-control form-control-sm"
+                            value={transport}
+                            onChange={(e) => setTransport(e.target.value)}
+                            placeholder="Enter transport details"
+                          />
+                        </div>
                         {ccEmail && (<p className="mb-1 mobile-text-small">CC: {ccEmail} <span className="badge bg-secondary">CC</span></p>)}
                       </div>
                     </div>
@@ -5347,6 +5428,19 @@ export default function QuotationModal() {
                       />
                     </div>
 
+                    <div className="p-2 mb-2 rounded d-flex align-items-center gap-2" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6' }}>
+                      <label className="form-label fw-bold mb-0 text-nowrap mobile-text-small">
+                        <i className="bi bi-box-seam me-1 text-primary"></i>Transport:
+                      </label>
+                      <input
+                        type="text"
+                        className="form-control form-control-sm"
+                        value={transport}
+                        onChange={(e) => setTransport(e.target.value)}
+                        placeholder="Enter transport details manually"
+                      />
+                    </div>
+
                     {quotationRemarks && (
                       <div className="p-2 mb-2 rounded d-flex align-items-center gap-2" style={{ backgroundColor: '#f8f9fa', border: '1px solid #dee2e6' }}>
                         <strong className="text-nowrap mobile-text-small">
@@ -5444,7 +5538,6 @@ export default function QuotationModal() {
                       {getQuotationPaymentTerms(selectedQuotation) && (<p className="mb-1 mobile-text-small"><strong>Payment Terms:</strong> {getQuotationPaymentTerms(selectedQuotation)}</p>)}
                       {getQuotationDeliveryTerms(selectedQuotation) && (<p className="mb-1 mobile-text-small"><strong>Delivery Terms:</strong> {getQuotationDeliveryTerms(selectedQuotation)}</p>)}
                       {(selectedQuotation.transport || selectedQuotation.issuer_details?.transport) && (<p className="mb-1 mobile-text-small"><strong>Transport:</strong> {selectedQuotation.transport || selectedQuotation.issuer_details?.transport}</p>)}
-                      )}
                     </div>
                   </div>
 

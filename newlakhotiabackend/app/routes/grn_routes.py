@@ -1460,8 +1460,9 @@ def create_direct_grn():
 
             invoice_qty = float(item.get("invoice_quantity") or received_qty)
             po_rate = float(item.get("po_rate") or item.get("buy_price") or 0.0)
-            invoice_rate = float(item.get("invoice_rate") or po_rate)
-            batch_code = (item.get("batch_code") or "").strip()
+            raw_invoice_rate = item.get("invoice_rate")
+            invoice_rate = float(raw_invoice_rate) if raw_invoice_rate not in (None, "") else po_rate
+            effective_rate = invoice_rate if invoice_rate > 0 else po_rate
             item_transport = float(item.get("transport_charges") or transport_charges or 0.0)
             item_other = float(item.get("other_expense") or other_expense or 0.0)
             item_remarks = item.get("remarks") or remarks
@@ -1476,79 +1477,103 @@ def create_direct_grn():
             unit = item.get("unit") or po_item.get("unit", "PCS")
             original_qty = float(item.get("total_po_qty") or po_item.get("quantity", 0))
 
-            # Auto-generate guaranteed unique batch code if not provided or if duplicate
-            if not batch_code or batch_code in used_batch_codes or GRN.query.filter_by(batch_code=batch_code).first():
-                batch_code = generate_batch_code(brand, po_number, datetime.now().strftime("%Y%m%d"), used_batch_codes)
-            used_batch_codes.add(batch_code)
+            # Prepare unique batch codes — one per unit quantity for integer qty >= 1
+            submitted_codes = [
+                str(c).strip() for c in (item.get("batch_codes") or []) if c and str(c).strip()
+            ]
+            single_code = (item.get("batch_code") or "").strip()
+            if not submitted_codes and single_code:
+                submitted_codes = [single_code]
 
-            # Delivery sequence
-            prev_seq_count = GRN.query.filter_by(po_number=po_number, item_name=item_name, status="active").count()
-            delivered_before = existing_delivery_map.get(item_name, 0.0)
-            
-            is_partial = (delivered_before + received_qty) < original_qty
+            is_whole_qty = abs(received_qty - round(received_qty)) < 1e-6
+            if is_whole_qty and int(round(received_qty)) >= 1:
+                unit_quantities = [1.0] * int(round(received_qty))
+            else:
+                unit_quantities = [received_qty]
 
-            new_grn = GRN(
-                po_number=po_number,
-                invoice_number=invoice_number,
-                invoice_date=invoice_date,
-                company_name=company_name or po.company_name,
-                customer_name=po.customer_name,
-                item_name=item_name,
-                brand=brand,
-                buy_price=po_rate,
-                batch_code=batch_code,
-                company_address=po.company_address,
-                customer_mobile=po.customer_mobile,
-                customer_email=po.customer_email,
-                department=po.department,
-                gst_number=po.gst_number,
-                supplier_part_no=po.supplier_part_no,
-                supplier_description=po.supplier_description,
-                brand_code=brand_code,
-                brand_description=brand_desc,
-                length=str(length),
-                width=str(width),
-                unit=unit,
-                quantity=received_qty,
-                status="active",
-                is_partial=is_partial,
-                delivery_sequence=prev_seq_count + 1,
-                original_quantity=original_qty,
-                delivered_before=delivered_before,
-                po_date=po_date or (po.po_date.isoformat() if hasattr(po.po_date, 'isoformat') else str(po.po_date)),
-                invoice_quantity=invoice_qty,
-                invoice_rate=invoice_rate,
-                transport_charges=item_transport,
-                other_expense=item_other,
-                remarks=item_remarks
-            )
-            db.session.add(new_grn)
-            saved_grn_records.append(new_grn)
+            base_seq = GRN.query.filter_by(po_number=po_number, item_name=item_name, status="active").count()
+            running_delivered = existing_delivery_map.get(item_name, 0.0)
+            len_val = float(length) if length and str(length).replace('.', '', 1).isdigit() else 0.0
+            wid_val = float(width) if width and str(width).replace('.', '', 1).isdigit() else 0.0
 
-            # Update / Create Stock item
-            try:
-                stock_item = Stock.query.filter_by(batch_code=batch_code).first()
-                if stock_item:
-                    stock_item.quantity = (stock_item.quantity or 0) + received_qty
-                    stock_item.calculate_auto_count()
-                else:
-                    len_val = float(length) if length and str(length).replace('.', '', 1).isdigit() else 0.0
-                    wid_val = float(width) if width and str(width).replace('.', '', 1).isdigit() else 0.0
-                    new_stock = Stock(
-                        item_name=item_name,
-                        brand=brand,
-                        brand_code=brand_code,
-                        brand_description=brand_desc,
-                        length=len_val,
-                        width=wid_val,
-                        quantity=received_qty,
-                        buy_price=invoice_rate or po_rate,
-                        batch_code=batch_code,
-                        unit=unit
+            for unit_idx, unit_qty in enumerate(unit_quantities):
+                candidate_code = submitted_codes[unit_idx] if unit_idx < len(submitted_codes) else ""
+                if (
+                    not candidate_code
+                    or candidate_code in used_batch_codes
+                    or GRN.query.filter_by(batch_code=candidate_code).first()
+                ):
+                    candidate_code = generate_batch_code(
+                        brand, po_number, datetime.now().strftime("%Y%m%d"), used_batch_codes
                     )
-                    db.session.add(new_stock)
-            except Exception as stock_err:
-                print(f"Warning: Stock update failed: {stock_err}")
+                used_batch_codes.add(candidate_code)
+
+                is_partial = (running_delivered + unit_qty) < original_qty
+
+                new_grn = GRN(
+                    po_number=po_number,
+                    invoice_number=invoice_number,
+                    invoice_date=invoice_date,
+                    company_name=company_name or po.company_name,
+                    customer_name=po.customer_name,
+                    item_name=item_name,
+                    brand=brand,
+                    buy_price=effective_rate,
+                    batch_code=candidate_code,
+                    company_address=po.company_address,
+                    customer_mobile=po.customer_mobile,
+                    customer_email=po.customer_email,
+                    department=po.department,
+                    gst_number=po.gst_number,
+                    supplier_part_no=po.supplier_part_no,
+                    supplier_description=po.supplier_description,
+                    brand_code=brand_code,
+                    brand_description=brand_desc,
+                    length=str(length),
+                    width=str(width),
+                    unit=unit,
+                    quantity=unit_qty,
+                    status="active",
+                    is_partial=is_partial,
+                    delivery_sequence=base_seq + unit_idx + 1,
+                    original_quantity=original_qty,
+                    delivered_before=running_delivered,
+                    po_date=po_date or (po.po_date.isoformat() if hasattr(po.po_date, 'isoformat') else str(po.po_date)),
+                    invoice_quantity=unit_qty if len(unit_quantities) > 1 else invoice_qty,
+                    invoice_rate=effective_rate,
+                    transport_charges=item_transport if unit_idx == 0 else 0.0,
+                    other_expense=item_other if unit_idx == 0 else 0.0,
+                    remarks=item_remarks
+                )
+                db.session.add(new_grn)
+                saved_grn_records.append(new_grn)
+                running_delivered += unit_qty
+
+                # Update / Create Stock item with synced effective_rate
+                try:
+                    stock_item = Stock.query.filter_by(batch_code=candidate_code).first()
+                    if stock_item:
+                        stock_item.quantity = (stock_item.quantity or 0) + unit_qty
+                        stock_item.buy_price = effective_rate
+                        stock_item.calculate_auto_count()
+                    else:
+                        new_stock = Stock(
+                            item_name=item_name,
+                            brand=brand,
+                            brand_code=brand_code,
+                            brand_description=brand_desc,
+                            length=len_val,
+                            width=wid_val,
+                            quantity=unit_qty,
+                            buy_price=effective_rate,
+                            batch_code=candidate_code,
+                            unit=unit
+                        )
+                        db.session.add(new_stock)
+                except Exception as stock_err:
+                    print(f"Warning: Stock update failed: {stock_err}")
+
+            existing_delivery_map[item_name] = running_delivered
 
         if not saved_grn_records:
             return jsonify({"success": False, "message": "No valid received items to save"}), 400

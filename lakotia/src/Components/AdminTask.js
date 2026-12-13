@@ -4,6 +4,7 @@ import "bootstrap/dist/css/bootstrap.min.css";
 import axios from "axios";
 import { API_BASE } from "../config";
 import { subscribeToDataSync } from "../utils/syncUtils";
+import { printRecord } from "../utils/printUtils";
 
 const API_URL = `${API_BASE}/tasks`;
 
@@ -24,6 +25,62 @@ const AdminTaskPage = () => {
   // View modal state
   const [showViewModal, setShowViewModal] = useState(false);
   const [selectedViewTask, setSelectedViewTask] = useState(null);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editTask, setEditTask] = useState(null);
+  const [editForm, setEditForm] = useState({ po_number: "", description: "", specification: "", priority: "Medium", assignedTo: "", note: "" });
+
+  const handleEditTask = (task) => {
+    setEditTask(task);
+    setEditForm({
+      po_number: task.po_number || "",
+      description: task.description || "",
+      specification: task.specification || "",
+      priority: task.priority || "Medium",
+      assignedTo: task.assignedTo || "",
+      note: task.note || "",
+    });
+    setShowEditModal(true);
+  };
+
+  const handleSaveTask = async () => {
+    if (!editTask) return;
+    try {
+      await axios.put(`${API_URL}/${editTask.id}`, editForm);
+      setShowEditModal(false);
+      await fetchCompletedTasks();
+    } catch (err) {
+      alert(err.response?.data?.message || "Failed to update task");
+    }
+  };
+
+  const handleDeleteTask = async (taskId) => {
+    if (!window.confirm("Are you sure you want to delete this task?")) return;
+    try {
+      await axios.delete(`${API_URL}/${taskId}`);
+      setTasks((prev) => prev.filter((t) => t.id !== taskId));
+    } catch (err) {
+      alert(err.response?.data?.message || "Failed to delete task");
+    }
+  };
+
+  const handlePrintTask = (task) => {
+    printRecord(
+      `Admin Task - ${task.po_number || task.id}`,
+      [
+        { label: "PO Number", value: task.po_number },
+        { label: "Item Name", value: task.item_name },
+        { label: "Company", value: task.company_name },
+        { label: "Priority", value: task.priority },
+        { label: "Status", value: task.status },
+        { label: "Invoice No", value: task.invoice_number || "-" },
+        { label: "Assigned To", value: task.assignedTo || "-" },
+        { label: "Assigned By", value: task.assignedBy || "-" },
+        { label: "Description", value: task.description || "-" },
+        { label: "Note", value: task.note || "-" },
+      ],
+      task.company_name || ""
+    );
+  };
 
   // Fetch all finally completed tasks for Admin Task Report
   const fetchCompletedTasks = async () => {
@@ -324,13 +381,36 @@ const AdminTaskPage = () => {
                       <td>{formatDateTime(task.createdAt)}</td>
                       <td>{formatDateTime(task.completedAt || task.updatedAt)}</td>
                       <td>
-                        <Button
-                          variant="info"
-                          size="sm"
-                          onClick={() => handleViewTask(task)}
-                        >
-                          👁️ View
-                        </Button>
+                        <div className="d-flex gap-1 flex-wrap">
+                          <Button
+                            variant="info"
+                            size="sm"
+                            onClick={() => handleViewTask(task)}
+                          >
+                            👁️ View
+                          </Button>
+                          <Button
+                            variant="warning"
+                            size="sm"
+                            onClick={() => handleEditTask(task)}
+                          >
+                            ✏️ Edit
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => handlePrintTask(task)}
+                          >
+                            🖨️ Print
+                          </Button>
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() => handleDeleteTask(task.id)}
+                          >
+                            🗑️ Delete
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -520,6 +600,41 @@ const AdminTaskPage = () => {
           <Button variant="secondary" onClick={() => setShowViewModal(false)}>
             Close
           </Button>
+        </Modal.Footer>
+      </Modal>
+      <Modal show={showEditModal} onHide={() => setShowEditModal(false)} centered>
+        <Modal.Header closeButton>
+          <Modal.Title>Edit Task</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <Form.Group className="mb-2">
+            <Form.Label>PO Number</Form.Label>
+            <Form.Control value={editForm.po_number} onChange={(e) => setEditForm((p) => ({ ...p, po_number: e.target.value }))} />
+          </Form.Group>
+          <Form.Group className="mb-2">
+            <Form.Label>Priority</Form.Label>
+            <Form.Select value={editForm.priority} onChange={(e) => setEditForm((p) => ({ ...p, priority: e.target.value }))}>
+              <option value="High">High</option>
+              <option value="Medium">Medium</option>
+              <option value="Low">Low</option>
+            </Form.Select>
+          </Form.Group>
+          <Form.Group className="mb-2">
+            <Form.Label>Assigned To</Form.Label>
+            <Form.Control value={editForm.assignedTo} onChange={(e) => setEditForm((p) => ({ ...p, assignedTo: e.target.value }))} />
+          </Form.Group>
+          <Form.Group className="mb-2">
+            <Form.Label>Description</Form.Label>
+            <Form.Control as="textarea" rows={2} value={editForm.description} onChange={(e) => setEditForm((p) => ({ ...p, description: e.target.value }))} />
+          </Form.Group>
+          <Form.Group className="mb-2">
+            <Form.Label>Note</Form.Label>
+            <Form.Control as="textarea" rows={2} value={editForm.note} onChange={(e) => setEditForm((p) => ({ ...p, note: e.target.value }))} />
+          </Form.Group>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={() => setShowEditModal(false)}>Cancel</Button>
+          <Button variant="success" onClick={handleSaveTask}>Save</Button>
         </Modal.Footer>
       </Modal>
     </div>

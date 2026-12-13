@@ -127,3 +127,62 @@ def get_attendance_by_email(email):
 def get_all_attendance():
     records = Attendance.query.order_by(Attendance.date.desc(), Attendance.id.desc()).all()
     return jsonify([r.to_dict() for r in records])
+
+
+# ✅ Update attendance record (Edit / Save)
+@attendance_bp.route("/attendance/<int:record_id>", methods=["PUT"])
+def update_attendance_record(record_id):
+    record = Attendance.query.get(record_id)
+    if not record:
+        return jsonify({"message": "Attendance record not found"}), 404
+
+    data = request.get_json() or {}
+    if "date" in data and data["date"]:
+        record.date = str(data["date"]).strip()
+    if "check_in" in data:
+        record.check_in = str(data["check_in"] or "").strip() or None
+    if "check_out" in data:
+        record.check_out = str(data["check_out"] or "").strip() or None
+
+    if record.check_in and record.check_out:
+        record.status = "checked-out"
+        try:
+            t1 = parse_time(record.check_in)
+            t2 = parse_time(record.check_out)
+            delta = t2 - t1
+            total_seconds = int(delta.total_seconds())
+            if total_seconds < 0:
+                total_seconds += 86400
+            hours, remainder = divmod(total_seconds, 3600)
+            minutes = remainder // 60
+            record.duration = f"{hours}h {minutes}m"
+        except Exception as e:
+            print("Duration calculation error:", e)
+            record.duration = "-"
+    elif record.check_in:
+        record.status = "checked-in"
+        record.duration = "-"
+
+    if "status" in data and data["status"] in ("checked-in", "checked-out"):
+        record.status = data["status"]
+
+    db.session.commit()
+    return jsonify({
+        "message": "Attendance updated successfully",
+        "record": record.to_dict()
+    }), 200
+
+
+# ✅ Delete attendance record
+@attendance_bp.route("/attendance/<int:record_id>", methods=["DELETE"])
+def delete_attendance_record(record_id):
+    record = Attendance.query.get(record_id)
+    if not record:
+        return jsonify({"message": "Attendance record not found"}), 404
+
+    db.session.delete(record)
+    db.session.commit()
+    return jsonify({
+        "message": "Attendance deleted successfully",
+        "id": record_id
+    }), 200

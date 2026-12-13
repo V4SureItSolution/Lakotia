@@ -73,33 +73,50 @@ def check_duplicate_email():
 @employee_bp.route("/add", methods=["POST"])
 def add_employee():
     try:
-        # Check for duplicate email first
-        email = request.form.get("email")
-        if email:
-            existing = Employee.query.filter_by(email=email).first()
-            if existing:
-                return jsonify({
-                    "success": False, 
-                    "message": f"Email '{email}' already exists for employee: {existing.name}"
-                }), 409  # 409 Conflict
-        
         # 📋 Basic info
-        name = request.form.get("name")
-        dob = request.form.get("dob")
-        gender = request.form.get("gender")
-        email = request.form.get("email")
-        address = request.form.get("address")
-        department = request.form.get("department")
-        designation = request.form.get("designation")
-        doj = request.form.get("doj")
-        empType = request.form.get("empType")
-        userType = request.form.get("userType")
-        mobile = request.form.get("mobile")
-        altContact = request.form.get("altContact")
-        pan = request.form.get("pan")
-        aadhar = request.form.get("aadhar")
-        password = request.form.get("password")
-        createdBy = request.form.get("createdBy")
+        name = (request.form.get("name") or "").strip()
+        dob = (request.form.get("dob") or "").strip()
+        gender = (request.form.get("gender") or "").strip()
+        email = (request.form.get("email") or "").strip()
+        address = (request.form.get("address") or "").strip()
+        department = request.form.get("department") or None
+        designation = request.form.get("designation") or None
+        doj = request.form.get("doj") or None
+        empType = request.form.get("empType") or None
+        userType = request.form.get("userType") or None
+        mobile = (request.form.get("mobile") or "").strip()
+        altContact = (request.form.get("altContact") or "").strip() or None
+        pan = (request.form.get("pan") or "").strip().upper() or None
+        aadhar = (request.form.get("aadhar") or "").strip() or None
+        password = request.form.get("password") or ""
+        createdBy = request.form.get("createdBy") or None
+
+        missing_fields = [
+            field_name
+            for field_name, val in [
+                ("name", name),
+                ("dob", dob),
+                ("gender", gender),
+                ("email", email),
+                ("address", address),
+                ("mobile", mobile),
+                ("password", password),
+            ]
+            if not val
+        ]
+        if missing_fields:
+            return jsonify({
+                "success": False,
+                "message": f"Missing required fields: {', '.join(missing_fields)}"
+            }), 400
+
+        # Check for duplicate email first (case-insensitive)
+        existing = Employee.query.filter(Employee.email.ilike(email)).first()
+        if existing:
+            return jsonify({
+                "success": False,
+                "message": f"Email '{email}' already exists for employee: {existing.name}"
+            }), 409  # 409 Conflict
 
         esiPfStatus = request.form.get("esiPfStatus") or None
         raw_salary = request.form.get("salary")
@@ -116,20 +133,23 @@ def add_employee():
         photo_filename = None
         pan_filename = None
         aadhar_filename = None
+        safe_email = secure_filename(email) or "employee"
 
-        if photo and allowed_file(photo.filename):
+        os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+        if photo and photo.filename and allowed_file(photo.filename):
             filename = secure_filename(photo.filename)
-            photo_filename = f"photo_{email}_{filename}"
+            photo_filename = f"photo_{safe_email}_{filename}"
             photo.save(os.path.join(UPLOAD_FOLDER, photo_filename))
 
-        if pan_attachment and allowed_file(pan_attachment.filename):
+        if pan_attachment and pan_attachment.filename and allowed_file(pan_attachment.filename):
             filename = secure_filename(pan_attachment.filename)
-            pan_filename = f"pan_{email}_{filename}"
+            pan_filename = f"pan_{safe_email}_{filename}"
             pan_attachment.save(os.path.join(UPLOAD_FOLDER, pan_filename))
 
-        if aadhar_attachment and allowed_file(aadhar_attachment.filename):
+        if aadhar_attachment and aadhar_attachment.filename and allowed_file(aadhar_attachment.filename):
             filename = secure_filename(aadhar_attachment.filename)
-            aadhar_filename = f"aadhar_{email}_{filename}"
+            aadhar_filename = f"aadhar_{safe_email}_{filename}"
             aadhar_attachment.save(os.path.join(UPLOAD_FOLDER, aadhar_filename))
 
         # 🧠 Create new employee record
