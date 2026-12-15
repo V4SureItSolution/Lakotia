@@ -460,33 +460,6 @@ def get_purchase_order_details(po_number):
 
 
 # -------------------------------------------------------------------
-# GENERATE INVOICE NUMBER
-# -------------------------------------------------------------------
-def generate_invoice_number():
-    today = datetime.now()
-    year_month = today.strftime("%Y%m")  # YYYYMM
-    
-    # Find latest invoice for this month
-    latest_invoice = (
-        GRN.query
-        .filter(GRN.invoice_number.like(f'INV-{year_month}-%'))
-        .order_by(GRN.created_on.desc())
-        .first()
-    )
-    
-    if latest_invoice and latest_invoice.invoice_number:
-        try:
-            last_seq = int(latest_invoice.invoice_number.split('-')[-1])
-            sequence = last_seq + 1
-        except ValueError:
-            sequence = 1
-    else:
-        sequence = 1
-    
-    return f"INV-{year_month}-{str(sequence).zfill(3)}"
-
-
-# -------------------------------------------------------------------
 # GENERATE BATCH CODE (Guaranteed Unique)
 # -------------------------------------------------------------------
 def generate_batch_code(brand, po_number=None, date_str=None, exclude_codes=None):
@@ -525,6 +498,11 @@ def save_grn_from_po():
         
         # Required fields
         po_number = data.get("po_number")
+        invoice_number = (
+            data.get("supplier_invoice_no")
+            or data.get("invoice_number")
+            or ""
+        ).strip()
         items = data.get("items", [])
         is_partial_param = data.get("is_partial", False)
         remaining_items = data.get("remaining_items", False)
@@ -534,6 +512,9 @@ def save_grn_from_po():
         
         if not po_number:
             return jsonify({"success": False, "message": "PO Number is required"}), 400
+
+        if not invoice_number:
+            return jsonify({"success": False, "message": "Supplier Invoice Number is required."}), 400
             
         if not items or not isinstance(items, list):
             return jsonify({"success": False, "message": "No items provided"}), 400
@@ -612,8 +593,6 @@ def save_grn_from_po():
                 "message": "Duplicate batch codes detected! Please ensure all batch codes are unique."
             }), 400
         
-        # Generate invoice number
-        invoice_number = generate_invoice_number()
         today_date = datetime.now().date()
         invoice_date_str = today_date.strftime("%Y-%m-%d")
         
@@ -1423,7 +1402,11 @@ def create_direct_grn():
         po_number = data.get("po_number")
         po_date = data.get("po_date")
         company_name = data.get("company_name")
-        invoice_number = data.get("invoice_number") or generate_invoice_number()
+        invoice_number = (
+            data.get("supplier_invoice_no")
+            or data.get("invoice_number")
+            or ""
+        ).strip()
         invoice_date = data.get("invoice_date") or datetime.now().strftime("%Y-%m-%d")
         transport_charges = float(data.get("transport_charges") or 0.0)
         other_expense = float(data.get("other_expense") or 0.0)
@@ -1432,6 +1415,9 @@ def create_direct_grn():
 
         if not po_number:
             return jsonify({"success": False, "message": "PO Number is required"}), 400
+
+        if not invoice_number:
+            return jsonify({"success": False, "message": "Supplier Invoice Number is required."}), 400
 
         if not items:
             return jsonify({"success": False, "message": "At least one item must be received"}), 400

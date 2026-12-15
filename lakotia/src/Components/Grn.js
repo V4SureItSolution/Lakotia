@@ -26,6 +26,7 @@ const GRNPage = () => {
   const [loading, setLoading] = useState(false);
   const [selectedItems, setSelectedItems] = useState([]);
   const [invoiceNumber, setInvoiceNumber] = useState("");
+  const [manualInvoiceNumber, setManualInvoiceNumber] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [filterInvoice, setFilterInvoice] = useState("");
   const [mobileView, setMobileView] = useState(false);
@@ -235,6 +236,7 @@ const GRNPage = () => {
   // Select a specific pending receipt to generate GRN
   const selectReceiptForGRN = (receipt, poData = poDetails) => {
     setSelectedReceipt(receipt);
+    setManualInvoiceNumber("");
     
     if (receipt && receipt.items) {
       const itemsWithBatch = receipt.items.map((item, index) => ({
@@ -339,6 +341,11 @@ const GRNPage = () => {
   
   // Submit GRN and update PO status
   const handleSubmitGRN = async () => {
+    if (!manualInvoiceNumber || !manualInvoiceNumber.trim()) {
+      toast.error("Supplier Invoice Number is required.");
+      return;
+    }
+
     // Filter selected items that are selected and have received quantity > 0
     const itemsToSubmit = selectedItems
       .filter(item => item.selected && item.received_quantity > 0)
@@ -390,6 +397,7 @@ const GRNPage = () => {
     try {
       const payload = {
         po_number: poNumber,
+        invoice_number: manualInvoiceNumber.trim(),
         items: itemsToSubmit,
         is_partial: isGRNPartial,
         receipt_id: selectedReceipt ? selectedReceipt.receipt_id : null
@@ -419,6 +427,7 @@ const GRNPage = () => {
           setPoNumber("");
           setSelectedItems([]);
           setInvoiceNumber("");
+          setManualInvoiceNumber("");
           setSelectedReceipt(null);
           setPendingReceipts([]);
         }, 2000);
@@ -1118,6 +1127,23 @@ const GRNPage = () => {
                         <FaTruck className="me-1" />
                         <strong>Received Items:</strong> The items below have already been received. Generate GRN to create official documentation.
                       </small>
+                    </div>
+
+                    {/* Supplier Invoice Number (Mandatory Manual Entry) */}
+                    <div className="card mb-3">
+                      <div className="card-body p-2">
+                        <label className="form-label fw-bold small mb-1">
+                          Supplier Invoice No. <span className="text-danger">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          className="form-control form-control-sm"
+                          placeholder="Enter supplier invoice number"
+                          value={manualInvoiceNumber}
+                          onChange={(e) => setManualInvoiceNumber(e.target.value)}
+                          required
+                        />
+                      </div>
                     </div>
                     
                     {/* Batch Code Info */}

@@ -1,3 +1,4 @@
+from typing import Any
 from app import db
 from datetime import datetime
 from sqlalchemy import event
@@ -6,6 +7,10 @@ import uuid
 
 class Stock(db.Model):
     __tablename__ = "stocks"
+
+    def __init__(self, **kwargs: Any) -> None:
+        """Allow keyword-argument initialization for static type checkers."""
+        super().__init__(**kwargs)
 
     id = db.Column(db.Integer, primary_key=True)
 

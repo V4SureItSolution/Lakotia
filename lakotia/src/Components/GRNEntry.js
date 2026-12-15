@@ -321,6 +321,11 @@ const GRNEntry = () => {
       return;
     }
 
+    if (!invoiceNumber || !invoiceNumber.trim()) {
+      toast.error("Supplier Invoice Number is required.");
+      return;
+    }
+
     if (selectedItems.length === 0) {
       toast.error("Please select at least one item to receive!");
       return;
@@ -360,7 +365,7 @@ const GRNEntry = () => {
         po_number: selectedPO.po_number,
         po_date: selectedPO.po_date,
         company_name: selectedPO.company_name,
-        invoice_number: invoiceNumber.trim() || undefined,
+        invoice_number: invoiceNumber.trim(),
         invoice_date: invoiceDate,
         transport_charges: Number(transportCharges) || 0,
         other_expense: Number(otherExpense) || 0,
@@ -622,13 +627,14 @@ const GRNEntry = () => {
                 <Col md={3}>
                   <Form.Group>
                     <Form.Label className="fw-semibold">
-                      Supplier Invoice No (Optional)
+                      Supplier Invoice No. <span className="text-danger">*</span>
                     </Form.Label>
                     <Form.Control
                       type="text"
-                      placeholder="Auto-generated if blank"
+                      placeholder="Enter supplier invoice number"
                       value={invoiceNumber}
                       onChange={(e) => setInvoiceNumber(e.target.value)}
+                      required
                     />
                   </Form.Group>
                 </Col>
