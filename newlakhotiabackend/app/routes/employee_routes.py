@@ -110,13 +110,8 @@ def add_employee():
                 "message": f"Missing required fields: {', '.join(missing_fields)}"
             }), 400
 
-        # Check for duplicate email first (case-insensitive)
+        # Check for existing employee by email (case-insensitive)
         existing = Employee.query.filter(Employee.email.ilike(email)).first()
-        if existing:
-            return jsonify({
-                "success": False,
-                "message": f"Email '{email}' already exists for employee: {existing.name}"
-            }), 409  # 409 Conflict
 
         esiPfStatus = request.form.get("esiPfStatus") or None
         raw_salary = request.form.get("salary")
@@ -151,6 +146,37 @@ def add_employee():
             filename = secure_filename(aadhar_attachment.filename)
             aadhar_filename = f"aadhar_{safe_email}_{filename}"
             aadhar_attachment.save(os.path.join(UPLOAD_FOLDER, aadhar_filename))
+
+        if existing:
+            existing.name = name
+            existing.dob = dob
+            existing.gender = gender
+            existing.address = address
+            existing.department = department
+            existing.designation = designation
+            existing.doj = doj
+            existing.empType = empType
+            existing.userType = userType
+            existing.mobile = mobile
+            existing.altContact = altContact
+            existing.pan = pan
+            existing.aadhar = aadhar
+            existing.password = password
+            existing.esiPfStatus = esiPfStatus
+            existing.salary = salary
+            existing.createdBy = createdBy
+            if photo_filename:
+                existing.photo = photo_filename
+            if pan_filename:
+                existing.panAttachment = pan_filename
+            if aadhar_filename:
+                existing.aadharAttachment = aadhar_filename
+            db.session.commit()
+            return jsonify({
+                "success": True,
+                "message": "Employee saved successfully",
+                "employee": existing.to_dict()
+            }), 200
 
         # 🧠 Create new employee record
         new_employee = Employee(

@@ -452,7 +452,7 @@ const Attendance = () => {
         </head>
         <body>
           <h2>Attendance Record</h2>
-          <p class="sub">${safe(record.username || username)} (${safe(record.email || email)})</p>
+          <p class="sub">${safe(record.username || username)} (${safe(record.email || email)})${selectedEmployee?.aadhar ? ` | Aadhar: ${safe(selectedEmployee.aadhar)}` : ""}</p>
           <table>
             <tr><th>Date</th><td>${safe(record.date)}</td></tr>
             <tr><th>Session</th><td>Session #${getSessionNumber(record)}</td></tr>
@@ -536,7 +536,7 @@ const Attendance = () => {
                     {employees.map((emp) => (
                       <option key={emp.id} value={emp.email}>
                         {emp.name} ({emp.email})
-                        {emp.department ? ` - ${emp.department}` : ""}
+                        {emp.aadhar ? ` | Aadhar: ${emp.aadhar}` : ""}
                       </option>
                     ))}
                   </Form.Select>
@@ -551,6 +551,10 @@ const Attendance = () => {
                   </h6>
                   <h6 className="text-muted">
                     Email: <strong>{email}</strong>
+                  </h6>
+                  <h6>
+                    Aadhar Card Number:{" "}
+                    <strong>{selectedEmployee?.aadhar || "Not Provided"}</strong>
                   </h6>
                   {userType && (
                     <h6>

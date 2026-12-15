@@ -466,21 +466,21 @@ const PurchaseOrderPage = () => {
 
   // Add item to temporary list
   const handleAddItem = () => {
-    if (!formData.item_name || !formData.quantity || !formData.buy_price) {
-      toast.error("Item Name, Quantity, and Buy Price are required!");
+    if (!formData.item_name || !formData.quantity) {
+      toast.error("Item Name and Quantity are required!");
       return;
     }
 
-    if (parseFloat(formData.quantity) <= 0 || parseFloat(formData.buy_price) <= 0) {
-      toast.error("Quantity and Buy Price must be greater than 0!");
+    if (parseFloat(formData.quantity) <= 0) {
+      toast.error("Quantity must be greater than 0!");
       return;
     }
 
     const length = parseFloat(formData.length) || 0;
     const width = parseFloat(formData.width) || 0;
     const quantity = parseFloat(formData.quantity);
-    const buyPrice = parseFloat(formData.buy_price);
-    const mrp = parseFloat(formData.mrp) || buyPrice;
+    const mrp = parseFloat(formData.mrp) || 0;
+    const buyPrice = parseFloat(formData.buy_price) || mrp || 0;
     
     let count = 0;
     let totalPrice = buyPrice * quantity;
@@ -922,21 +922,6 @@ const PurchaseOrderPage = () => {
                                 {po.items?.slice(0, 2).map((item, idx) => (
                                   <div key={idx} className="text-truncate" style={{ maxWidth: '150px' }}>
                                     • {item.item_name}
-                                    {item.count > 0 && (
-                                      <span className="ms-2 badge bg-info">
-                                        Count: {item.count}
-                                      </span>
-                                    )}
-                                    {item.delivered_quantity > 0 && (
-                                      <span className="ms-2 badge bg-success">
-                                        Rec: {item.delivered_quantity}
-                                      </span>
-                                    )}
-                                    {item.remaining_quantity > 0 && item.remaining_quantity < item.quantity && (
-                                      <span className="ms-2 badge bg-warning">
-                                        Rem: {item.remaining_quantity}
-                                      </span>
-                                    )}
                                   </div>
                                 ))}
                                 {po.items?.length > 2 && (
@@ -973,6 +958,13 @@ const PurchaseOrderPage = () => {
                                 title="View"
                               >
                                 <FaEye />
+                              </button>
+                              <button
+                                className="btn btn-outline-warning"
+                                onClick={() => handleEdit(po)}
+                                title="Edit"
+                              >
+                                <FaEdit />
                               </button>
                             </div>
                           </td>
@@ -1310,32 +1302,6 @@ const PurchaseOrderPage = () => {
                           required
                         />
                       </div>
-                      <div className="col-md-2">
-                        <label className="form-label fw-bold">
-                          <FaCalculator className="me-1" /> Buy Price *
-                        </label>
-                        <div className="input-group">
-                          <span className="input-group-text">
-                            <FaRupeeSign />
-                          </span>
-                          <input
-                            type="number"
-                            className="form-control"
-                            name="buy_price"
-                            value={formData.buy_price}
-                            onChange={handleChange}
-                            min="0.01"
-                            step="0.01"
-                            required
-                            readOnly={formData.length && formData.width && formData.mrp}
-                          />
-                        </div>
-                        <small className="text-muted">
-                          {formData.length && formData.width && formData.mrp ? 
-                            `Calculated: NBP (${formData.mrp}) × L (${formData.length}) × W (${formData.width})` : 
-                            "Enter NBP, Length & Width to auto-calculate"}
-                        </small>
-                      </div>
                       <div className="col-md-1 d-flex align-items-end">
                         <button 
                           className="btn btn-primary w-100"
@@ -1346,46 +1312,6 @@ const PurchaseOrderPage = () => {
                         </button>
                       </div>
                     </div>
-
-                    {/* Calculation Preview */}
-                    {formData.length && formData.width && formData.quantity && (
-                      <div className="alert alert-info mb-3">
-                        <div className="row">
-                          <div className="col-md-4">
-                            <strong>Count Calculation:</strong>
-                            <div>Length × Width × Quantity</div>
-                            <div>= {formData.length} × {formData.width} × {formData.quantity}</div>
-                            <div className="fw-bold">
-                              = {calculateCount(formData.length, formData.width, formData.quantity)}
-                            </div>
-                          </div>
-                          <div className="col-md-4">
-                            <strong>Price/Unit Calculation:</strong>
-                            <div>NBP × Length (M) × Width (mm)</div>
-                            {formData.mrp && (
-                              <>
-                                <div>= {formData.mrp} × {formData.length} × {formData.width}</div>
-                                <div className="fw-bold">
-                                  = ₹{calculatePricePerUnit(formData.mrp, formData.length, formData.width)}
-                                </div>
-                              </>
-                            )}
-                          </div>
-                          <div className="col-md-4">
-                            <strong>Total Price:</strong>
-                            <div>Buy Price × Quantity</div>
-                            {formData.buy_price && formData.quantity && (
-                              <>
-                                <div>= {formData.buy_price} × {formData.quantity}</div>
-                                <div className="fw-bold">
-                                  = ₹{(parseFloat(formData.buy_price) * parseFloat(formData.quantity)).toFixed(2)}
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    )}
 
                     {/* Preview Items */}
                     <div className="mt-4">
@@ -1408,8 +1334,6 @@ const PurchaseOrderPage = () => {
                                 <th>Unit</th>
                                 <th>Qty</th>
                                 <th>NBP</th>
-                                <th>Count</th>
-                                <th>Buy Price</th>
                                 <th>Total</th>
                                 <th>Action</th>
                               </tr>
@@ -1440,18 +1364,6 @@ const PurchaseOrderPage = () => {
                                   <td>
                                     <FaRupeeSign className="me-1" />
                                     {parseFloat(item.mrp || item.buy_price).toFixed(2)}
-                                  </td>
-                                  <td className="fw-bold text-primary">
-                                    {item.count > 0 ? (
-                                      <>
-                                        <FaCalculator className="me-1" />
-                                        {item.count}
-                                      </>
-                                    ) : '-'}
-                                  </td>
-                                  <td>
-                                    <FaRupeeSign className="me-1" />
-                                    {parseFloat(item.buy_price).toFixed(2)}
                                   </td>
                                   <td className="fw-bold text-success">
                                     <FaRupeeSign className="me-1" />
@@ -1616,20 +1528,12 @@ const PurchaseOrderPage = () => {
                               <th>Size (L×W)</th>
                               <th>Unit</th>
                               <th>Ordered Qty</th>
-                              <th>Received Qty</th>
-                              <th>Pending Qty</th>
                               <th>NBP</th>
-                              <th>Count</th>
-                              <th>Buy Price</th>
                               <th>Total</th>
                             </tr>
                           </thead>
                           <tbody>
                             {viewData.items?.map((item, index) => {
-                              const count = calculateCount(item.length, item.width, item.quantity);
-                              const receivedQty = parseFloat(item.delivered_quantity || 0);
-                              const pendingQty = parseFloat(item.remaining_quantity || (item.quantity - receivedQty));
-                              
                               return (
                                 <tr key={index} className={getItemRowClass(index)}>
                                   <td>{index + 1}</td>
@@ -1652,23 +1556,9 @@ const PurchaseOrderPage = () => {
                                   </td>
                                   <td>{item.unit}</td>
                                   <td className="fw-bold">{item.quantity}</td>
-                                  <td className="text-success fw-bold">{receivedQty}</td>
-                                  <td className="text-warning fw-bold">{pendingQty}</td>
                                   <td>
                                     <FaRupeeSign className="me-1" />
                                     {parseFloat(item.mrp || item.buy_price).toFixed(2)}
-                                  </td>
-                                  <td className="fw-bold text-primary">
-                                    {count > 0 ? (
-                                      <>
-                                        <FaCalculator className="me-1" />
-                                        {count}
-                                      </>
-                                    ) : '-'}
-                                  </td>
-                                  <td>
-                                    <FaRupeeSign className="me-1" />
-                                    {parseFloat(item.buy_price).toFixed(2)}
                                   </td>
                                   <td className="fw-bold text-success">
                                     <FaRupeeSign className="me-1" />
@@ -1680,7 +1570,7 @@ const PurchaseOrderPage = () => {
                           </tbody>
                           <tfoot className="table-secondary">
                             <tr>
-                              <td colSpan="13" className="text-end fw-bold">Total Amount:</td>
+                              <td colSpan="9" className="text-end fw-bold">Total Amount:</td>
                               <td colSpan="2" className="fw-bold text-success">
                                 <FaRupeeSign className="me-1" />
                                 {parseFloat(viewData.total_amount || 0).toLocaleString('en-IN', {

@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { FaEdit, FaTrash, FaPlus, FaTimes, FaEye, FaPaperclip, FaDownload, FaSearch, FaFileExcel, FaFilePdf, FaEyeSlash, FaChevronLeft, FaChevronRight } from "react-icons/fa";
+import { FaEdit, FaTrash, FaPlus, FaTimes, FaEye, FaPaperclip, FaDownload, FaSearch, FaFileExcel, FaFilePdf, FaEyeSlash, FaChevronLeft, FaChevronRight, FaPrint } from "react-icons/fa";
 import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { API_BASE, FILE_BASE } from "../config";
+import { printRecord } from "../utils/printUtils";
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -17,7 +18,6 @@ const EmployeePage = () => {
   const [editId, setEditId] = useState(null);
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [loggedUser, setLoggedUser] = useState("");
-  const [departments, setDepartments] = useState([]);
   const [userTypes, setUserTypes] = useState([]);
   
   // State for showing/hiding passwords
@@ -94,12 +94,6 @@ const EmployeePage = () => {
 
     const userDisplayName = username || email || "User";
     setLoggedUser(userDisplayName);
-
-    // Fetch Departments
-    fetch(`${API_BASE}/department/all`)
-      .then((res) => res.json())
-      .then((data) => setDepartments(data))
-      .catch(() => toast.error("Error fetching departments"));
 
     // Fetch User Types
     fetch(`${API_BASE}/usertype`)
@@ -376,20 +370,9 @@ const EmployeePage = () => {
   
   const prevStep = () => setStep((s) => Math.max(s - 1, 1));
 
-  // Check for duplicates (email, mobile, PAN, Aadhar)
+  // Check for duplicates (mobile, PAN, Aadhar)
   const checkDuplicates = () => {
     const duplicateErrors = {};
-    
-    // Check duplicate email
-    if (formData.email) {
-      const duplicateEmail = employees.find(emp => 
-        emp.email && emp.email.toLowerCase() === formData.email.toLowerCase() && 
-        emp.id !== editId
-      );
-      if (duplicateEmail) {
-        duplicateErrors.email = `Email already exists for employee: ${duplicateEmail.name}`;
-      }
-    }
     
     // Check duplicate mobile
     if (formData.mobile) {
@@ -1092,23 +1075,6 @@ const EmployeePage = () => {
               {step === 3 && (
                 <div style={styles.gridForm}>
                   <div>
-                    <label style={styles.label}>Department</label>
-                    <select
-                      name="department"
-                      value={formData.department}
-                      onChange={handleChange}
-                      style={styles.input}
-                    >
-                      <option value="">Select Department</option>
-                      {departments.map((dept) => (
-                        <option key={dept.id} value={dept.name}>
-                          {dept.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
                     <label style={styles.label}>Date of Joining</label>
                     <input
                       type="date"
@@ -1288,9 +1254,6 @@ const EmployeePage = () => {
                   <strong>Alternate Contact:</strong> <span>{selectedEmployee.altContact || "N/A"}</span>
                 </div>
                 <div style={styles.viewRow}>
-                  <strong>Department:</strong> <span>{selectedEmployee.department}</span>
-                </div>
-                <div style={styles.viewRow}>
                   <strong>Gender:</strong> <span>{selectedEmployee.gender}</span>
                 </div>
                 <div style={styles.viewRow}>
@@ -1388,12 +1351,12 @@ const EmployeePage = () => {
               <th style={styles.th}>ID</th>
               <th style={styles.th}>Photo</th>
               <th style={styles.th}>Name</th>
-              <th style={styles.th}>Department</th>
               <th style={styles.th}>User Type</th>
               <th style={styles.th}>Email</th>
               <th style={styles.th}>Mobile</th>
               <th style={styles.th}>ESI/PF Status</th>
               <th style={styles.th}>Salary</th>
+              <th style={styles.th}>Aadhar No</th>
               <th style={styles.th}>Created By</th>
               <th style={styles.th}>Created At</th>
               <th style={styles.th}>Action</th>
@@ -1417,7 +1380,6 @@ const EmployeePage = () => {
                     )}
                   </td>
                   <td style={styles.td}>{emp.name}</td>
-                  <td style={styles.td}>{emp.department}</td>
                   <td style={styles.td}>{emp.userType || "N/A"}</td>
                   <td style={styles.td}>{emp.email}</td>
                   <td style={styles.td}>{emp.mobile}</td>
@@ -1430,6 +1392,7 @@ const EmployeePage = () => {
                     </span>
                   </td>
                   <td style={styles.td}>{emp.salary ? `₹${emp.salary}` : "-"}</td>
+                  <td style={styles.td}>{emp.aadhar || "-"}</td>
                   <td style={styles.td}>{emp.createdBy}</td>
                   <td style={styles.td}>{emp.createdAt}</td>
                   <td style={styles.td}>
@@ -1450,6 +1413,37 @@ const EmployeePage = () => {
                     </button>
 
                     <button
+                      title="Print"
+                      onClick={() =>
+                        printRecord(
+                          `Employee Details - ${emp.name}`,
+                          [
+                            { label: "Employee ID", value: emp.id },
+                            { label: "Full Name", value: emp.name },
+                            { label: "Email", value: emp.email },
+                            { label: "Mobile", value: emp.mobile },
+                            { label: "Alternate Contact", value: emp.altContact || "-" },
+                            { label: "Date of Birth", value: emp.dob || "-" },
+                            { label: "Gender", value: emp.gender || "-" },
+                            { label: "Address", value: emp.address || "-" },
+                            { label: "Date of Joining", value: emp.doj || "-" },
+                            { label: "User Type", value: emp.userType || "-" },
+                            { label: "Aadhar Number", value: emp.aadhar || "-" },
+                            { label: "PAN Number", value: emp.pan || "-" },
+                            { label: "ESI/PF Status", value: emp.esiPfStatus || "-" },
+                            { label: "Salary", value: emp.salary ? `₹${emp.salary}` : "-" },
+                            { label: "Created By", value: emp.createdBy || "-" },
+                            { label: "Created At", value: emp.createdAt || "-" },
+                          ],
+                          emp.email || ""
+                        )
+                      }
+                      style={{ ...styles.actionButton, color: "#6c757d", marginRight: 6 }}
+                    >
+                      <FaPrint />
+                    </button>
+
+                    <button
                       title="Delete"
                       onClick={() => handleDelete(emp.id)}
                       style={{ ...styles.actionButton, color: "#ff4d4d" }}
@@ -1461,7 +1455,7 @@ const EmployeePage = () => {
               ))
             ) : (
               <tr>
-                <td colSpan="11" style={styles.noData}>
+                <td colSpan="12" style={styles.noData}>
                   {searchTerm ? `No employees found for "${searchTerm}"` : "No employees found."}
                 </td>
               </tr>

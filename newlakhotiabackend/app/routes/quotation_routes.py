@@ -118,9 +118,19 @@ def create_quotation():
                 quote_number = generate_requote_number(original_quote.quote_number)
         
         issuer_details = dict(data.get('issuer_details') or {})
-        for extra_key in ['payment_terms', 'delivery_terms', 'remarks', 'company_pincode', 'cc_email']:
+        for extra_key in ['payment_terms', 'delivery_terms', 'transport', 'remarks', 'company_pincode', 'cc_email']:
             if extra_key in data and data[extra_key] is not None:
                 issuer_details[extra_key] = data[extra_key]
+
+        raw_company_id = data.get('company_id')
+        try:
+            company_id = (
+                int(raw_company_id)
+                if raw_company_id not in (None, '', 'null') and not str(raw_company_id).startswith('temp-')
+                else None
+            )
+        except (TypeError, ValueError):
+            company_id = None
 
         # Create quotation
         quotation = Quotation(
@@ -128,7 +138,7 @@ def create_quotation():
             date=data.get('date', datetime.now().date().isoformat()),
             time=data.get('time', datetime.now().time().strftime('%H:%M:%S')),
             issuer_details=issuer_details,
-            company_id=data.get('company_id'),
+            company_id=company_id,
             company_name=data.get('company_name'),
             company_address=data.get('company_address'),
             company_gstin=data.get('company_gstin'),

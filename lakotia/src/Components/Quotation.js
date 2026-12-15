@@ -1465,8 +1465,12 @@ export default function QuotationModal() {
     }
 
     if (!finalCompanyId) {
-      console.warn("No company ID found, using billTo as temporary identifier");
-      finalCompanyId = `temp-${Date.now()}`;
+      console.warn("No company ID found, saving quotation with company_id = null");
+      finalCompanyId = null;
+    } else if (!/^\d+$/.test(String(finalCompanyId))) {
+      finalCompanyId = null;
+    } else {
+      finalCompanyId = parseInt(finalCompanyId, 10);
     }
 
     if (items.length === 0) {
@@ -1799,8 +1803,12 @@ export default function QuotationModal() {
     }
 
     if (!finalCompanyId) {
-      console.warn("No company ID found, using billTo as temporary identifier");
-      finalCompanyId = `temp-${Date.now()}`;
+      console.warn("No company ID found, saving quotation with company_id = null");
+      finalCompanyId = null;
+    } else if (!/^\d+$/.test(String(finalCompanyId))) {
+      finalCompanyId = null;
+    } else {
+      finalCompanyId = parseInt(finalCompanyId, 10);
     }
 
     if (items.length === 0) {

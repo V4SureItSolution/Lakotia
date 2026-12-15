@@ -343,12 +343,6 @@ def update_purchase_order(po_id):
         if not purchase_order:
             return jsonify({'success': False, 'error': 'Purchase Order not found'}), 404
 
-        if purchase_order.status != 'pending':
-            return jsonify({
-                'success': False,
-                'error': f'Cannot update PO with status {purchase_order.status}'
-            }), 400
-
         update_fields = [
             'company_name', 'company_address', 'customer_name', 
             'customer_mobile', 'customer_email', 'department',
